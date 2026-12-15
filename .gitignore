@@ -221,3 +221,27 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# =====================================
+# AI DETECTIVE SIMULATOR
+# =====================================
+
+# API keys and sensitive credentials
+.env.*
+!.env.example
+secrets.json
+gemini_api_key.txt
+
+# Local logs
+logs/
+*.log
+
+# Local databases
+*.sqlite3
+*.db
+
+# Temporary files
+*.tmp
+
+# Local simulation data
+local_data/
