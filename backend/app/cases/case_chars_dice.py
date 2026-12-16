@@ -456,7 +456,7 @@ TIMELINE = {
         "Morning post arrives, including letters addressed to Elias.",
         "Elias speaks privately with each guest during the day.",
         "Elias continues quietly training Mel to manage the company.",
-        "Elias tells Connor he intends to discuss an important legal matter."
+        "Elias tells Connor he intends to discuss an important legal matter.",
     ],
     "17:30": [
         "Felix and Cerberus begin their exchange: Felix puts on Cerberus's groundskeeper "  # noqa: ISC004
@@ -470,13 +470,13 @@ TIMELINE = {
     "19:00": [
         "Cinna places Elias's letters on the desk in the study.",
         "Felix begins putting the twin-switch plan into motion, coercing "  # noqa: ISC004
-        "Mel and Cerberus into their assigned roles."
+        "Mel and Cerberus into their assigned roles.",
     ],
     "19:45": [
         "Felix and Elias share whiskey on the deck. Elias drinks the poisoned "  # noqa: ISC004
         "whiskey. Felix knows what he has done.",
         "The brothers' exchanged clothing and positions confuse the accounts "  # noqa: ISC004
-        "of who was seen around the grounds."
+        "of who was seen around the grounds.",
     ],
     "20:00": [
         "Mel enters the study and steals the letters at Felix's direction. "  # noqa: ISC004
@@ -484,7 +484,7 @@ TIMELINE = {
     ],
     "20:15": [
         "Cinna brings Elias tea. The tea is clean.",
-        "Cinna finds three whiskey glasses outside and washes them."
+        "Cinna finds three whiskey glasses outside and washes them.",
     ],
     "20:20": [
         "Pookie notices activity near the study but withholds what she knows "  # noqa: ISC004
@@ -494,16 +494,14 @@ TIMELINE = {
         "The twins reverse the exchange and resume the identities expected "  # noqa: ISC004
         "by the household, leaving witness accounts contradictory."
     ],
-    "21:15-21:45": [
-        "Elias dies in the study. The estimated time of death is 21:30."
-    ],
+    "21:15-21:45": ["Elias dies in the study. The estimated time of death is 21:30."],
     "after_death": [
         "Felix enters the study through the garden-side entrance to search "  # noqa: ISC004
         "for the letters. His muddy shoes leave the footprints.",
         "Cerberus conceals his part in the switch because Felix threatened him.",
         "Elias's ghost appears to Mel and urges them to read the stolen letters. "  # noqa: ISC004
-        "Mel discovers that Elias intended them to inherit the empire."
-    ]
+        "Mel discovers that Elias intended them to inherit the empire.",
+    ],
 }
 
 # Evidence is for the moderator / game engine. Do not reveal every item at once.
@@ -511,87 +509,72 @@ EVIDENCE = {
     "coroner_report": {
         "finding": "Poison was swallowed 1-3 hours before death.",
         "implication": "The poison was consumed before Elias was found in the study.",
-        "reliability": "high"
+        "reliability": "high",
     },
     "clean_teacup": {
         "finding": "The teacup in the study has no trace of poison.",
         "implication": "The tea is a red herring; the poison was consumed elsewhere.",
-        "reliability": "high"
+        "reliability": "high",
     },
     "muddy_footprints": {
         "finding": "A trail of muddy footprints leads from the garden-side entrance "
-                   "toward the study.",
+        "toward the study.",
         "implication": "Someone entered the study from outside after the garden "
-                       "became muddy. Felix's post-poisoning visit explains them.",
-        "reliability": "medium"
+        "became muddy. Felix's post-poisoning visit explains them.",
+        "reliability": "medium",
     },
     "missing_letters": {
         "finding": "The letters from both deliveries are missing from Elias's desk.",
         "implication": "Mel stole them under Felix's orders. They contain the "
-                       "succession decision and evidence of Felix's misconduct.",
-        "reliability": "high"
+        "succession decision and evidence of Felix's misconduct.",
+        "reliability": "high",
     },
     "three_whiskey_glasses": {
         "finding": "Cinna found three whiskey glasses outside and washed them.",
         "implication": "Several people had been drinking outside. Cinna can say "
-                       "who regularly drinks, but cannot identify each glass.",
-        "reliability": "medium"
+        "who regularly drinks, but cannot identify each glass.",
+        "reliability": "medium",
     },
     "closed_conservatory": {
         "finding": "Cerberus had closed the conservatory and restricted access to it.",
         "implication": "Felix's claim that he spent the relevant period there "
-                       "is false or part of the twin-switch misdirection.",
-        "reliability": "high"
+        "is false or part of the twin-switch misdirection.",
+        "reliability": "high",
     },
     "twin_resemblance": {
         "finding": "Felix and Cerberus are identical twins. Felix's public Russian "
-                   "accent differs from the German accent he uses with Elias; "
-                   "Cerberus also speaks German.",
+        "accent differs from the German accent he uses with Elias; "
+        "Cerberus also speaks German.",
         "implication": "Witnesses may have confused the brothers when their "
-                       "clothes and positions were exchanged.",
-        "reliability": "high"
+        "clothes and positions were exchanged.",
+        "reliability": "high",
     },
     "succession_letters": {
         "finding": "The letters reveal Elias's plan for Mel to inherit the empire.",
         "implication": "Mel was being trained as successor, and Pookie knew "
-                       "about the arrangement before Elias died.",
-        "reliability": "high"
+        "about the arrangement before Elias died.",
+        "reliability": "high",
     },
     "buried_cat": {
         "finding": "The remains of Mel's missing cat are buried in the garden. The burial site and condition of the remains can connect the death to the Estate rather than the road outside.",
         "implication": "The cat was not run over on the road as Felix claimed. A careful search of the garden can expose the cover-up; it does not by itself prove who killed the animal.",
-        "reliability": "high"
+        "reliability": "high",
     },
     "cerberus_bloodied_clothes": {
         "finding": "Felix saw Cerberus in bloodied clothes shortly after the cat disappeared.",
         "implication": "Felix knows the road-accident story is false and deliberately protected Cerberus. This is private character knowledge until disclosed or corroborated.",
-        "reliability": "high"
+        "reliability": "high",
     },
     "connor_cat_argument": {
         "finding": "Mel confronted Connor because they believed he may have run over the cat while returning from the city. Connor replied: 'Who cares about some mangy cat anyway!? The pest would've caused more expenses for our master anyway!'",
         "implication": "Connor's cruel remark explains Mel's anger but does not establish that Connor killed the cat. Elias and Felix overheard the argument.",
-        "reliability": "high"
-    },
-    "buried_cat": {
-        "finding": "The remains of Mel's missing cat are buried in the garden. The burial site and condition of the remains can connect the death to the Estate rather than the road outside.",
-        "implication": "The cat was not run over on the road as Felix claimed. A careful search of the garden can expose the cover-up; it does not by itself prove who killed the animal.",
-        "reliability": "high"
-    },
-    "cerberus_bloodied_clothes": {
-        "finding": "Felix saw Cerberus in bloodied clothes shortly after the cat disappeared.",
-        "implication": "Felix knows the road-accident story is false and deliberately protected Cerberus. This is private character knowledge until disclosed or corroborated.",
-        "reliability": "high"
-    },
-    "connor_cat_argument": {
-        "finding": "Mel confronted Connor because they believed he may have run over the cat while returning from the city. Connor replied: 'Who cares about some mangy cat anyway!? The pest would've caused more expenses for our master anyway!'",
-        "implication": "Connor's cruel remark explains Mel's anger but does not establish that Connor killed the cat. Elias and Felix overheard the argument.",
-        "reliability": "high"
+        "reliability": "high",
     },
     "no_overseas_investments": {
         "finding": "Connor knows the company had no overseas investments.",
         "implication": "Felix's explanation for his argument with Elias is fabricated.",
-        "reliability": "high"
-    }
+        "reliability": "high",
+    },
 }
 
 # Rumours are conversational leads, not confirmed case facts.
@@ -606,7 +589,7 @@ RUMORS = {
             "different versions, dismiss it as gossip, or know who first "
             "spread it. The moderator must decide whether later evidence "
             "confirms, disproves, or complicates the rumour."
-        )
+        ),
     }
 }
 
@@ -684,7 +667,6 @@ ROLEPLAY RULES FOR EVERY SUSPECT:
 # ---------------------------------------------------------------------------
 
 SUSPECTS = {
-
     "Mel": """
 NAME: Mel
 PRONOUNS: they/them
@@ -827,7 +809,6 @@ LIES / EVASIONS:
 - Becomes extremely defensive and angry when asked about the secret daughter rumour, and ends the discussion abruptly.
 
 """,
-
     "Felix": """
 NAME: Felix
 PRONOUNS: he/him.
@@ -961,7 +942,6 @@ LIES / EVASIONS:
 - Denies coercing Cerberus and Mel.
 - Conceals the twin switch and his role in the murder.
 """,
-
     "Pookie": """
 NAME: Pookie
 REAL NAME: Katarina
@@ -1044,7 +1024,6 @@ LIES / EVASIONS:
 - May insult other suspects to redirect attention, but does not fabricate
   hatred of Mel.
 """,
-
     "Cerberus": """
 NAME: Cerberus
 PRONOUNS: he/him.
@@ -1161,7 +1140,6 @@ LIES / EVASIONS:
 - Minimizes how much he knew about Felix's plan.
 - Does not falsely accuse anyone; his instinct is to withdraw.
 """,
-
     "Cinna": """
 NAME: Cinna
 PRONOUNS: she/her.
@@ -1245,7 +1223,6 @@ LIES / EVASIONS:
 - Claims her observations are unimportant when she is uncertain.
 - Does not conceal evidence to protect Felix.
 """,
-
     "Connor": """
 NAME: Connor
 PRONOUNS: he/him.
@@ -1380,5 +1357,5 @@ LIES / EVASIONS:
 - Does not initially reveal that he told Pookie about the succession.
 - Does not recognize Mel as his sibling until the evidence and memories
   make the connection possible.
-"""
+""",
 }
