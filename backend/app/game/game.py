@@ -301,20 +301,29 @@ class InvestigationMemory:
 
 
 def format_previous_conclusion(conclusion):
-    """Format the previous theory so detectives can reconsider it."""
+    """Format previously accepted conclusions for detective prompts."""
     if not conclusion:
-        return "There is no previous formal conclusion."
+        return "There are no previously accepted conclusions."
 
-    accomplices = ", ".join(conclusion["accomplices"]) or "None identified"
+    if "sections" in conclusion:
+        sections = conclusion["sections"]
+        if not sections:
+            return "There are no previously accepted conclusions."
+        return "\\n".join(
+            f"- {label}: {value}"
+            for label, value in sections.items()
+        )
 
+    # Backwards compatibility with older complete-conclusion records.
+    accomplices = ", ".join(conclusion.get("accomplices", [])) or "None identified"
     return f"""
-Previous suspected murderer: {conclusion["guess"]}
-Previous motive: {conclusion["motive"]}
-Previous evidence and reasoning: {conclusion["evidence"]}
-Previous reconstruction of events: {conclusion["events"]}
+Previous suspected murderer: {conclusion.get("guess", "Not established")}
+Previous motive: {conclusion.get("motive", "Not established")}
+Previous evidence and reasoning: {conclusion.get("evidence", "Not established")}
+Previous reconstruction of events: {conclusion.get("events", "Not established")}
 Previous suspected accomplices: {accomplices}
-Previous accomplice reasoning: {conclusion["accomplice_reasoning"]}
-Previous uncertainties: {conclusion["uncertainties"]}
+Previous accomplice reasoning: {conclusion.get("accomplice_reasoning", "Not established")}
+Previous uncertainties: {conclusion.get("uncertainties", "")}
 """
 
 
@@ -509,6 +518,170 @@ include every suspect name.
             )
 
     return questions
+
+
+# ==========================================
+# MANDATORY ROUND CONCLUSIONS
+# ==========================================
+
+ROUND_CONCLUSION_SECTIONS = {
+    "culprit": "Suspected murderer",
+    "motive": "Motive",
+    "evidence": "Evidence and reasoning",
+    "events": "Events leading to the murder",
+    "accomplices": "Accomplices",
+}
+
+
+def create_round_conclusion_prompt(
+    possible_suspects,
+    history,
+    cycle_number,
+    accepted_conclusions=None,
+    revision_focus=None,
+):
+    """Require the detectives to present at least two provisional theories."""
+    accepted_conclusions = accepted_conclusions or {}
+    history_text = InvestigationMemory(history).build_context()
+    accepted_text = format_previous_conclusion(
+        {"sections": accepted_conclusions}
+    )
+
+    revision_text = (
+        ", ".join(revision_focus)
+        if revision_focus else "None specifically requested"
+    )
+
+    return f"""
+You have completed investigation cycle {cycle_number}.
+The questioning phase and detective discussion are complete.
+
+You MUST now present a ROUND CONCLUSION to the Game Master.
+This is mandatory even if you are not ready to solve the entire case.
+
+INVESTIGATION HISTORY:
+{history_text}
+
+POSSIBLE MURDERERS:
+{", ".join(possible_suspects)}
+
+PREVIOUSLY ACCEPTED CONCLUSIONS:
+{accepted_text}
+
+GAME MASTER REVISION REQUEST:
+{revision_text}
+
+Your task is to present AT LEAST TWO distinct, meaningful conclusions
+from the following categories. Present only categories for which you
+can offer a useful theory based on the available information:
+
+1. culprit: the suspected murderer, or a reasoned statement that the
+   culprit remains undetermined.
+2. motive: the suspected motive.
+3. evidence: evidence and reasoning supporting or challenging a theory.
+4. events: a possible chronological reconstruction of events leading
+   to the murder.
+5. accomplices: suspected accomplices and their specific contributions,
+   or why no accomplice can currently be identified.
+
+Rules:
+- Return at least TWO categories in every round.
+- Do not invent evidence, statements, motives, times or events.
+- Clearly distinguish facts, deductions, and speculation.
+- Do not present an unsupported guess as a fact.
+- Previously accepted conclusions must be preserved. Do not contradict
+  or revise them unless the Game Master explicitly requested that category.
+- If the Game Master requested revisions, focus your new investigation
+  and theories on those categories.
+- You may repeat a previously accepted conclusion for context, but do
+  not silently change its meaning.
+- If some parts remain unresolved, explain exactly what information is
+  still needed in "unresolved_question".
+- This is NOT the final case conclusion. The Game Master will evaluate
+  this round before the investigation can continue.
+
+Return ONLY valid JSON in this structure:
+
+{{
+  "conclusions": {{
+    "culprit": "Optional theory",
+    "motive": "Optional theory",
+    "evidence": "Optional theory",
+    "events": "Optional theory",
+    "accomplices": "Optional theory"
+  }},
+  "unresolved_question": "The most important question that remains unanswered."
+}}
+
+Include at least two non-empty entries in "conclusions".
+Use only the category keys shown above. Return only JSON.
+"""
+
+
+def validate_round_conclusion(data):
+    """Validate a round report and require at least two conclusion sections."""
+    if not isinstance(data, dict):
+        raise TypeError("The round conclusion must be a JSON object.")
+
+    conclusions = data.get("conclusions")
+    if not isinstance(conclusions, dict):
+        raise TypeError("The round conclusion must contain a 'conclusions' object.")
+
+    unknown = set(conclusions) - set(ROUND_CONCLUSION_SECTIONS)
+    if unknown:
+        raise ValueError(
+            "Unknown round-conclusion section(s): " + ", ".join(sorted(unknown))
+        )
+
+    cleaned = {}
+    for key, value in conclusions.items():
+        if not isinstance(value, str):
+            raise TypeError(f"Round conclusion '{key}' must be text.")
+        value = value.strip()
+        if value:
+            cleaned[key] = value
+
+    if len(cleaned) < 2:
+        raise ValueError(
+            "The detectives must present at least two non-empty conclusions."
+        )
+
+    unresolved = data.get("unresolved_question", "")
+    if not isinstance(unresolved, str):
+        raise TypeError("'unresolved_question' must be text.")
+
+    return {
+        "conclusions": cleaned,
+        "unresolved_question": unresolved.strip(),
+    }
+
+
+def make_round_conclusion(
+    team,
+    possible_suspects,
+    history,
+    cycle_number,
+    accepted_conclusions=None,
+    revision_focus=None,
+):
+    """Run the detective discussion and produce the mandatory round report."""
+    prompt = create_round_conclusion_prompt(
+        possible_suspects,
+        history,
+        cycle_number,
+        accepted_conclusions,
+        revision_focus,
+    )
+
+    team_prompt = {
+        "history": InvestigationMemory(history).build_context(),
+        "possible_suspects": possible_suspects,
+        "ruled_out": [],
+        "conclusion_prompt": prompt,
+    }
+
+    response = team.analyze_case(team_prompt)
+    return validate_round_conclusion(extract_json(response))
 
 
 # ==========================================
@@ -775,54 +948,90 @@ def make_conclusion(
 # GAME MASTER
 # ==========================================
 
-def get_user_confirmation():
-    """
-    Ask the Game Master to evaluate the entire conclusion.
+REVISION_OPTIONS = {
+    "culprit": "culprit",
+    "murderer": "culprit",
+    "suspected murderer": "culprit",
+    "motive": "motive",
+    "evidence": "evidence",
+    "evidence and reasoning": "evidence",
+    "events": "events",
+    "events leading to murder": "events",
+    "events leading to the murder": "events",
+    "accomplices": "accomplices",
+}
 
-    Accepted responses:
-    - yes: the whole conclusion is accurate; the detectives win.
-    - no: the conclusion is inaccurate; the detectives lose.
-    - revise: continue investigating and reconsider the whole theory.
-    - revise: motive / evidence and reasoning /
-      events leading to the murder / accomplices.
-    """
-    print("\nWas the final conclusion accurate?")
-    print("Enter 'yes' to confirm the entire conclusion.")
-    print("Enter 'no' if the conclusion is inaccurate.")
-    print("Enter 'revise' to continue investigating.")
+
+def parse_revision_request(answer, displayed_categories):
+    """Resolve category names or numbered conclusion references."""
+    requested_text = answer.split(":", 1)[1].strip()
+    if not requested_text:
+        return None
+
+    parts = [
+        part.strip().lower()
+        for part in re.split(r"[,;]", requested_text)
+        if part.strip()
+    ]
+
+    requested = []
+    for part in parts:
+        match = re.fullmatch(r"(?:conclusion\s*)?#?([1-9]\d*)", part)
+        if match:
+            index = int(match.group(1)) - 1
+            if index >= len(displayed_categories):
+                return None
+            category = displayed_categories[index]
+        else:
+            normalized = REVISION_OPTIONS.get(part)
+            if not normalized:
+                return None
+            category = normalized
+
+        if category not in requested:
+            requested.append(category)
+
+    return requested or None
+
+
+def get_round_confirmation(round_conclusions):
+    """Pause after every round and ask the Game Master to evaluate it."""
+    categories = list(round_conclusions)
+    print("\\nHow accurate are these round conclusions?")
+    print("Enter 'yes' if all conclusions in this round are accurate.")
+    print("Enter 'no' if all conclusions in this round are incorrect.")
     print(
-        "You may also enter 'revise: motive', "
-        "'revise: evidence and reasoning', "
-        "'revise: events leading to the murder', "
-        "or 'revise: accomplices'."
+        "Enter 'revise: 1, 2' or 'revise: motive, events' "
+        "to request specific revisions."
     )
+    print("Enter 'quit' or 'quit game' to end the simulation.")
 
     while True:
-        answer = input("\nGame Master: ").strip().lower()
+        answer = input("\\nGame Master: ").strip().lower()
 
-        if answer in ["yes", "y", "kyllä", "k"]:
-            return "yes", None
+        if answer in {"yes", "y", "kyllä", "k"}:
+            return "yes", []
 
-        if answer in ["no", "n", "ei", "e"]:
-            return "no", None
+        if answer in {"no", "n", "ei", "e"}:
+            return "no", []
 
-        if answer == "revise":
-            return "revise", list(dict.fromkeys(REVISION_OPTIONS.values()))
+        if answer in {"quit", "quit game", "exit"}:
+            return "quit", []
 
         if answer.startswith("revise:"):
-            requested = answer.split(":", 1)[1].strip()
-            normalized = REVISION_OPTIONS.get(requested)
-
-            if normalized:
-                return "revise", [normalized]
+            requested = parse_revision_request(answer, categories)
+            if requested:
+                return "revise", requested
 
             print(
-                "Unknown revision section. Choose motive, evidence and "
-                "reasoning, events leading to the murder, or accomplices."
+                "Invalid revision request. Use the displayed conclusion "
+                "numbers or one or more category names: culprit, motive, "
+                "evidence and reasoning, events leading to the murder, "
+                "accomplices."
             )
             continue
 
-        print("Please answer yes, no, revise, or revise: section.")
+        print("Please answer yes, no, revise: sections, or quit game.")
 
 
 # ==========================================
@@ -831,7 +1040,7 @@ def get_user_confirmation():
 
 def _run_game(model, team_type):
     """Initialize and run the detective simulation."""
-    print("\n" + "=" * 50)
+    print("\\n" + "=" * 50)
     print("DETECTIVE SIMULATOR")
     print("=" * 50)
 
@@ -844,70 +1053,90 @@ def _run_game(model, team_type):
     if team_type not in team_names:
         raise ValueError("Invalid detective team selection.")
 
-    print(f"\nDetective team: {team_names[team_type]}")
-    print(f"\nCase: {CASE_TITLE}")
+    print(f"\\nDetective team: {team_names[team_type]}")
+    print(f"\\nCase: {CASE_TITLE}")
 
-    # Only the restricted briefing is shown as initial case information.
-    # CASE_DESCRIPTION and the moderator solution must remain private.
-    print("\nInitial case briefing:")
+    print("\\nInitial case briefing:")
     print(INITIAL_CASE_FILE)
 
-    print("\nSuspects:")
+    print("\\nSuspects:")
     for name in SUSPECTS:
         print(f"- {name}")
 
-    print("\n" + "=" * 50)
-    print("\n[MODERATOR ONLY] The solution remains hidden from the detectives.")
+    print("\\n" + "=" * 50)
+    print("\\n[MODERATOR ONLY] The solution remains hidden from the detectives.")
 
     team = create_detective_team(team_type, model)
     suspects = create_suspects(model)
     suspect_names = list(suspects.keys())
 
-    asked_questions = {
-        name: [] for name in suspect_names
-    }
-
+    asked_questions = {name: [] for name in suspect_names}
     investigation_history = []
     cycle_number = 1
     round_number = 1
 
-    # Keep a complete local transcript so a temporary API outage does not
-    # destroy the work already completed in this session.
     session_stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     session_log_path = (
         Path("logs") / "investigations"
         / f"investigation_{session_stamp}.json"
     )
-    save_investigation_log(
-        session_log_path,
-        investigation_history,
-        asked_questions,
-        cycle_number,
-        round_number,
-    )
-    print(f"\nFull investigation log: {session_log_path}")
 
-    # A revision never removes or eliminates a suspect.
-    # The Game Master evaluates the complete conclusion instead.
-    previous_conclusion = None
+    # These are accepted only after explicit Game Master confirmation.
+    accepted_conclusions = {}
     revision_focus = None
+    round_conclusion_history = []
+
+    def save_progress():
+        """Save the transcript and current conclusion state."""
+        saved = save_investigation_log(
+            session_log_path,
+            investigation_history,
+            asked_questions,
+            cycle_number,
+            round_number,
+            team.discussion_history,
+        )
+        try:
+            existing = json.loads(session_log_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            existing = {}
+        existing["accepted_conclusions"] = accepted_conclusions
+        existing["revision_focus"] = revision_focus or []
+        existing["round_conclusion_history"] = round_conclusion_history
+        existing["game_status"] = "in_progress"
+        try:
+            session_log_path.write_text(
+                json.dumps(existing, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError as error:
+            print(f"\\n[Warning: conclusion state could not be saved: {error}]")
+        return saved
+
+    save_progress()
+    print(f"\\nFull investigation log: {session_log_path}")
 
     while True:
         possible_suspects = list(suspect_names)
 
-        print("\n" + "=" * 50)
+        print("\\n" + "=" * 50)
         print(f"INVESTIGATION CYCLE {cycle_number}")
         print("=" * 50)
 
         if revision_focus:
             print(
-                "\nThe detectives have been asked to reconsider: "
-                + ", ".join(revision_focus)
+                "\\nThe detectives have been asked to reconsider: "
+                + ", ".join(ROUND_CONCLUSION_SECTIONS[item] for item in revision_focus)
             )
+
+        if accepted_conclusions:
+            print("\\nPreviously accepted conclusions:")
+            for key, value in accepted_conclusions.items():
+                print(f"- {ROUND_CONCLUSION_SECTIONS[key]}: {value}")
 
         # Every detective receives one questioning turn per cycle.
         for questioner_name, questioner in team.questioning_agents:
-            print("\n" + "-" * 50)
+            print("\\n" + "-" * 50)
             print(f"QUESTIONING ROUND {round_number}")
             print(f"Questioning detective: {questioner_name}")
             print("-" * 50)
@@ -921,10 +1150,9 @@ def _run_game(model, team_type):
                 round_number,
                 cycle_number,
                 revision_focus,
-                previous_conclusion,
+                {"sections": accepted_conclusions},
             )
 
-            # Ask each suspect one question.
             for suspect_name, suspect_agent in suspects.items():
                 question = current_questions.get(suspect_name)
 
@@ -937,26 +1165,15 @@ def _run_game(model, team_type):
                     continue
 
                 asked_questions[suspect_name].append(question)
+                save_progress()
 
-                # Save the generated question before contacting the suspect,
-                # so an API failure cannot erase the question from the log.
-                save_investigation_log(
-                    session_log_path,
-                    investigation_history,
-                    asked_questions,
-                    cycle_number,
-                    round_number,
-                    team.discussion_history,
-                )
-
-                print(f"\n--- {suspect_name} ---")
-                print(f"\n{questioner_name}: {question}")
+                print(f"\\n--- {suspect_name} ---")
+                print(f"\\n{questioner_name}: {question}")
 
                 answer = suspect_agent.send_message(
                     f"Question from {questioner_name}: {question}"
                 )
-
-                print(f"\n{suspect_name}: {answer}")
+                print(f"\\n{suspect_name}: {answer}")
 
                 investigation_history.append({
                     "cycle": cycle_number,
@@ -966,123 +1183,157 @@ def _run_game(model, team_type):
                     "question": question,
                     "answer": answer,
                 })
-
-                save_investigation_log(
-                    session_log_path,
-                    investigation_history,
-                    asked_questions,
-                    cycle_number,
-                    round_number,
-                    team.discussion_history,
-                )
+                save_progress()
 
             round_number += 1
 
-        print("\n" + "=" * 50)
+        print("\\n" + "=" * 50)
         print("THE DETECTIVES ARE DISCUSSING THE EVIDENCE")
         print("=" * 50)
 
-        conclusion = make_conclusion(
+        round_report = make_round_conclusion(
             team,
             possible_suspects,
             investigation_history,
             cycle_number,
+            accepted_conclusions,
             revision_focus,
-            previous_conclusion,
         )
 
-        previous_conclusion = conclusion
-        save_investigation_log(
-            session_log_path,
-            investigation_history,
-            asked_questions,
-            cycle_number,
-            round_number,
-            team.discussion_history,
-        )
+        round_conclusions = round_report["conclusions"]
 
-        # A detective cannot force a final accusation when important
-        # parts of the reconstruction remain unsupported.
-        if not conclusion["ready_to_conclude"]:
-            print("\n" + "=" * 50)
-            print("THE DETECTIVES ARE NOT READY TO CONCLUDE")
-            print("=" * 50)
-            print("\nThe detectives believe more investigation is needed.")
-            print("\nUnresolved questions:")
-            print(conclusion["uncertainties"] or "The detectives have not specified them.")
-
-            revision_focus = None
-            cycle_number += 1
-            print("\nThe investigation continues...")
-            continue
-
-        print("\n" + "=" * 50)
-        print("THE DETECTIVE TEAM'S FINAL CONCLUSION")
+        print("\\n" + "=" * 50)
+        print(f"THE DETECTIVES' ROUND {cycle_number} CONCLUSIONS")
         print("=" * 50)
 
-        print(f"\nSuspected murderer: {conclusion['guess']}")
+        displayed_categories = list(round_conclusions)
+        for index, category in enumerate(displayed_categories, start=1):
+            print(f"\\nConclusion {index} - {ROUND_CONCLUSION_SECTIONS[category]}:")
+            print(round_conclusions[category])
 
-        print("\nMotive:")
-        print(conclusion["motive"])
+        if round_report["unresolved_question"]:
+            print("\\nUnresolved question:")
+            print(round_report["unresolved_question"])
 
-        print("\nEvidence and reasoning:")
-        print(conclusion["evidence"])
+        save_progress()
 
-        print("\nEvents leading to the murder:")
-        print(conclusion["events"])
+        decision, requested_revision = get_round_confirmation(round_conclusions)
+        round_conclusion_history.append({
+            "cycle": cycle_number,
+            "conclusions": round_conclusions,
+            "unresolved_question": round_report["unresolved_question"],
+            "game_master_decision": decision,
+            "requested_revision": requested_revision,
+        })
 
-        print("\nSuspected accomplices:")
-        if conclusion["accomplices"]:
-            for name in conclusion["accomplices"]:
-                print(f"- {name}")
-        else:
-            print("No accomplices identified.")
-
-        print("\nAccomplice reasoning:")
-        print(conclusion["accomplice_reasoning"])
-
-        if conclusion["uncertainties"]:
-            print("\nRemaining uncertainties:")
-            print(conclusion["uncertainties"])
-
-        # The Game Master evaluates every part of the conclusion.
-        decision, requested_revision = get_user_confirmation()
+        if decision == "quit":
+            try:
+                payload = json.loads(session_log_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                payload = {}
+            payload.update({
+                "accepted_conclusions": accepted_conclusions,
+                "round_conclusion_history": round_conclusion_history,
+                "game_status": "quit_by_game_master",
+                "ended_at": datetime.now().astimezone().isoformat(),
+            })
+            session_log_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            print("\\n" + "=" * 50)
+            print("SIMULATION TERMINATED BY THE GAME MASTER")
+            print("=" * 50)
+            print(f"\\nInvestigation transcript saved to: {session_log_path}")
+            return
 
         if decision == "yes":
-            print("\n" + "=" * 50)
+            accepted_conclusions.update(round_conclusions)
+            revision_focus = None
+            print("\\nThe Game Master accepted all conclusions from this round.")
+
+        elif decision == "no":
+            # None of this round's new theories are accepted. Earlier
+            # Game-Master-approved sections remain valid.
+            revision_focus = list(round_conclusions)
+            print("\\nThe Game Master rejected all conclusions from this round.")
+            print("\\nThe detectives are not ready to conclude.")
+            print(
+                "\\nUnresolved question: "
+                + (
+                    round_report["unresolved_question"]
+                    or "The detectives must reconsider the rejected theories "
+                       "and find stronger supporting evidence."
+                )
+            )
+
+        elif decision == "revise":
+            # Preserve every unselected section from this round. The selected
+            # sections are explicitly reopened for investigation.
+            for category, value in round_conclusions.items():
+                if category not in requested_revision:
+                    accepted_conclusions[category] = value
+
+            for category in requested_revision:
+                accepted_conclusions.pop(category, None)
+
+            revision_focus = requested_revision
+            print(
+                "\\nThe Game Master requested revisions to: "
+                + ", ".join(ROUND_CONCLUSION_SECTIONS[item] for item in requested_revision)
+            )
+            print("All unselected conclusions have been preserved.")
+
+        save_progress()
+
+        missing_sections = [
+            category for category in ROUND_CONCLUSION_SECTIONS
+            if category not in accepted_conclusions
+        ]
+
+        if not missing_sections:
+            print("\\n" + "=" * 50)
+            print("THE DETECTIVE TEAM'S FINAL CONCLUSION")
+            print("=" * 50)
+
+            for category, label in ROUND_CONCLUSION_SECTIONS.items():
+                print(f"\\n{label}:")
+                print(accepted_conclusions[category])
+
+            print("\\n" + "=" * 50)
             print("CASE SOLVED!")
             print("=" * 50)
             print(
-                f"\nThe Game Master confirmed the complete conclusion. "
-                f"{conclusion['guess']} was identified as the murderer."
+                "\\nThe Game Master has accepted all five required "
+                "conclusion sections."
             )
-            print(f"\nThe real murderer was: {TRUE_MURDERER}")
+            print(f"\\nThe real murderer was: {TRUE_MURDERER}")
+
+            try:
+                payload = json.loads(session_log_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                payload = {}
+            payload.update({
+                "accepted_conclusions": accepted_conclusions,
+                "round_conclusion_history": round_conclusion_history,
+                "game_status": "solved",
+                "ended_at": datetime.now().astimezone().isoformat(),
+            })
+            session_log_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
             break
 
-        if decision == "no":
-            print("\n" + "=" * 50)
-            print("INVESTIGATION FAILED")
-            print("=" * 50)
-            print(
-                "\nThe Game Master judged the final conclusion inaccurate. "
-                "The detectives did not solve the case."
-            )
-            break
+        if decision == "yes":
+            print("\\nThe following conclusion sections are still missing:")
+            for category in missing_sections:
+                print(f"- {ROUND_CONCLUSION_SECTIONS[category]}")
+            print("\\nThe investigation will continue until these sections are accepted.")
+            revision_focus = missing_sections
 
-        # A revision request continues the investigation. It does not
-        # reveal which claims were wrong and does not eliminate anyone.
-        revision_focus = requested_revision
-        print("\nThe detectives will continue the investigation.")
-        print("No suspect has been eliminated.")
         cycle_number += 1
-        save_investigation_log(
-            session_log_path,
-            investigation_history,
-            asked_questions,
-            cycle_number,
-            round_number,
-            team.discussion_history,
-        )
+        save_progress()
 
 
 # ==========================================

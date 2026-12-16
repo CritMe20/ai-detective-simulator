@@ -222,7 +222,7 @@ Investigation cycle: {item["cycle"]}
         Each detective receives all previous comments before
         writing their own response.
 
-        The lead detective makes the final conclusion.
+        The lead detective prepares the mandatory round conclusion.
         """
 
         self.discussion_cycle += 1
@@ -307,7 +307,7 @@ Write in natural English.
             })
 
         # The lead detective reads the complete discussion
-        # and makes the final conclusion.
+        # and prepares the mandatory round conclusion.
         complete_discussion = self.format_discussion_history()
 
         final_prompt = prompt["conclusion_prompt"] + f"""
@@ -326,13 +326,15 @@ Consider their observations carefully.
 - Which suspect is best supported by the available evidence?
 - What remains uncertain?
 
-Make your own final decision.
-Do not automatically accept the other detectives' opinions.
+Prepare the requested round-conclusion report.
+This is a provisional report for Game Master evaluation, not the
+final verdict for the entire case.
 
+Do not automatically accept the other detectives' opinions.
 Use only facts supported by the case and investigation history.
 Never invent evidence, events, times or statements.
 
-Return only the required JSON.
+Return only the required JSON structure.
 """
 
         print("\n--- Detective 1 ---")
@@ -385,7 +387,7 @@ Never invent evidence or events.
     def analyze_case(self, prompt):
         """
         The single detective analyzes the evidence
-        and makes the final conclusion.
+        and prepares the round conclusion.
         """
 
         print("\nThe detective reviews the evidence...")
@@ -452,7 +454,7 @@ Clearly distinguish facts from interpretations.
     def analyze_case(self, prompt):
         """
         Both detectives discuss the case before Detective 1
-        makes the final conclusion.
+        prepares the round conclusion.
         """
 
         return self.discuss_and_conclude(prompt)
@@ -522,7 +524,7 @@ Clearly distinguish facts from interpretations.
     def analyze_case(self, prompt):
         """
         All three detectives discuss the case before Detective 1
-        makes the final conclusion.
+        prepares the round conclusion.
         """
 
         return self.discuss_and_conclude(prompt)
