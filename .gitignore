@@ -246,3 +246,6 @@ logs/
 # Local simulation data
 local_data/
 logs/
+
+# Backup files
+case_chars_dice_backup.py
