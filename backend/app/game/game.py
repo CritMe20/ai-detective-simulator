@@ -807,7 +807,7 @@ def get_user_confirmation():
             return "no", None
 
         if answer == "revise":
-            return "revise", list(REVISION_OPTIONS.values())
+            return "revise", list(dict.fromkeys(REVISION_OPTIONS.values()))
 
         if answer.startswith("revise:"):
             requested = answer.split(":", 1)[1].strip()
