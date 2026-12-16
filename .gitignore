@@ -248,4 +248,9 @@ local_data/
 logs/
 
 # Backup files
-case_chars_dice_backup.py
+backups/
+case_chars_dice_backup_*
+game_backup_*
+detectives_backup_*
+detective_teams_*
+

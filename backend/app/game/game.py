@@ -19,14 +19,309 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from backend.app.agents.detective_teams import create_detective_team
+from backend.app.agents.detective_teams import (
+    create_detective_team,
+    format_location_layout,
+)
 from backend.app.agents.suspects import create_suspects
 from backend.app.cases.case_chars_dice import (
     CASE_TITLE,
     INITIAL_CASE_FILE,
     SUSPECTS,
+    TRUE_ACCOMPLICES,
     TRUE_MURDERER,
 )
+
+# ==========================================
+# INVESTIGATION LIMIT AND TEAM SCORING
+# ==========================================
+
+MAX_INVESTIGATION_CYCLES = 10
+EXTERIOR_UNLOCK_CYCLE = 5
+HALFWAY_PENALTY = -2
+DEADLINE_PENALTY = -5
+WIN_BONUS = 5
+LOSS_PENALTY = -5
+
+
+def create_score_state():
+    """Create one shared score record for the entire detective team."""
+    return {
+        "team_score": 0,
+        "events": [],
+        "correct_sections_scored": [],
+        "wrong_accusations_seen": [],
+        "halfway_penalty_applied": False,
+        "game_end_bonus_applied": False,
+    }
+
+
+def add_score(score_state, points, reason, cycle_number):
+    """Apply and record a score change."""
+    score_state["team_score"] += points
+    score_state["events"].append({
+        "cycle": cycle_number,
+        "points": points,
+        "reason": reason,
+        "total": score_state["team_score"],
+    })
+
+
+def _contains_bare_nonanswer(text):
+    """Detect a bare refusal/uncertainty instead of a reasoned conclusion."""
+    normalized = " ".join(text.lower().split())
+    phrases = (
+        "i don't know",
+        "i do not know",
+        "cannot determine",
+        "can't determine",
+        "unable to determine",
+        "remains undetermined",
+        "culprit is undetermined",
+        "insufficient evidence",
+        "not enough evidence",
+        "no sufficient evidence",
+        "cannot identify the culprit",
+        "unable to identify the culprit",
+        "no clear culprit",
+        "the culprit is unknown",
+    )
+    return any(phrase in normalized for phrase in phrases)
+
+
+def _wrong_accusation_names(text, category):
+    """Find clearly accused suspects, while ignoring explicit denials."""
+    accused = []
+    normalized = text.lower()
+
+    for name in SUSPECTS:
+        escaped = re.escape(name.lower())
+        if category == "culprit":
+            patterns = (
+                rf"\b{escaped}\b.{{0,70}}\b(?:murderer|killer|culprit|killed|murdered|poisoned|responsible)\b",
+                rf"\b(?:murderer|killer|culprit|responsible)\b.{{0,70}}\b{escaped}\b",
+                rf"\b(?:i|we)\s+(?:strongly\s+)?(?:suspect|accuse|believe)\s+(?:that\s+)?{escaped}\b",
+            )
+            denial_pattern = (
+                rf"\b{escaped}\b.{{0,55}}\b(?:not|never|didn't|did not|wasn't|was not|isn't|is not)\b"
+                rf".{{0,25}}\b(?:murderer|killer|culprit|responsible|kill|murder)\b"
+            )
+        elif category == "accomplices":
+            patterns = (
+                rf"\b{escaped}\b.{{0,70}}\b(?:accomplice|helped|helping|assisted|aided|conspired|colluded|participated)\b",
+                rf"\b(?:accomplice|accomplices)\s+(?:are|were|include|:)?\s*.{{0,45}}\b{escaped}\b",
+                rf"\b(?:helped|assisted|aided)\s+by\s+{escaped}\b",
+            )
+            denial_pattern = (
+                rf"\b{escaped}\b.{{0,55}}\b(?:not|never|didn't|did not|wasn't|was not|isn't|is not)\b"
+                rf".{{0,25}}\b(?:an?\s+)?(?:accomplice|involved|helping|assisting)\b"
+            )
+        else:
+            continue
+
+        if (
+            any(re.search(pattern, normalized) for pattern in patterns)
+            and not re.search(denial_pattern, normalized)
+        ):
+            accused.append(name)
+
+    return accused
+
+
+def score_round_conclusions(
+    score_state,
+    round_conclusions,
+    decision,
+    requested_revision,
+    cycle_number,
+):
+    """Score only the shared detective team's conclusions.
+
+    Game Master approval is the authority for whether a conclusion is correct.
+    Each accepted conclusion category is rewarded once; each of the two
+    correctly identified accomplices can earn a separate point. This prevents
+    repeated accepted sections from being used to farm points. Rejected guesses can incur a penalty
+    again when repeated in a later round.
+    """
+    if decision == "yes":
+        accepted_categories = list(round_conclusions)
+    elif decision == "revise":
+        accepted_categories = [
+            category for category in round_conclusions
+            if category not in requested_revision
+        ]
+    else:
+        accepted_categories = []
+
+    for category in accepted_categories:
+        text = round_conclusions[category]
+        if _contains_bare_nonanswer(text):
+            add_score(
+                score_state, -1,
+                f"Non-answer / unsupported uncertainty in {category}.",
+                cycle_number,
+            )
+        elif category == "accomplices":
+            identified_accomplices = [
+                name for name in TRUE_ACCOMPLICES
+                if re.search(
+                    rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])",
+                    text,
+                    re.IGNORECASE,
+                )
+            ]
+            for name in identified_accomplices:
+                score_key = f"accomplice:{name}"
+                if score_key not in score_state["correct_sections_scored"]:
+                    add_score(
+                        score_state, 1,
+                        f"Correctly identified accomplice: {name}.",
+                        cycle_number,
+                    )
+                    score_state["correct_sections_scored"].append(score_key)
+        elif category not in score_state["correct_sections_scored"]:
+            label = ROUND_CONCLUSION_SECTIONS.get(category, category)
+            add_score(score_state, 1, f"Correct conclusion: {label}.", cycle_number)
+            score_state["correct_sections_scored"].append(category)
+
+    if decision == "no":
+        for category, text in round_conclusions.items():
+            if _contains_bare_nonanswer(text):
+                add_score(
+                    score_state, -1,
+                    f"Non-answer / unsupported uncertainty in {category}.",
+                    cycle_number,
+                )
+                continue
+
+            wrong_accusations = _wrong_accusation_names(text, category)
+            if wrong_accusations:
+                for name in wrong_accusations:
+                    if (
+                        (category == "culprit" and name != TRUE_MURDERER)
+                        or (
+                            category == "accomplices"
+                            and name not in TRUE_ACCOMPLICES
+                        )
+                    ):
+                        add_score(
+                            score_state, -2,
+                            f"Incorrect accusation: {name} ({category}).",
+                            cycle_number,
+                        )
+                        if name in score_state["wrong_accusations_seen"]:
+                            add_score(
+                                score_state, -2,
+                                f"Repeated wrong accusation against {name}; "
+                                "guessing does not eliminate suspects.",
+                                cycle_number,
+                            )
+                        else:
+                            score_state["wrong_accusations_seen"].append(name)
+                # A wrong suspect accusation replaces the generic -1 penalty.
+                if any(
+                    (category == "culprit" and name != TRUE_MURDERER)
+                    or (category == "accomplices" and name not in TRUE_ACCOMPLICES)
+                    for name in wrong_accusations
+                ):
+                    continue
+
+            add_score(
+                score_state, -1,
+                f"Incorrect conclusion: {ROUND_CONCLUSION_SECTIONS.get(category, category)}.",
+                cycle_number,
+            )
+
+    elif decision == "revise":
+        # Reopening an already-approved section withdraws its earlier reward
+        # until the revised conclusion is approved again.
+        for category in requested_revision:
+            if category == "accomplices":
+                previous_keys = [
+                    key for key in score_state["correct_sections_scored"]
+                    if key.startswith("accomplice:")
+                ]
+            else:
+                previous_keys = (
+                    [category]
+                    if category in score_state["correct_sections_scored"]
+                    else []
+                )
+
+            for key in previous_keys:
+                score_state["correct_sections_scored"].remove(key)
+                add_score(
+                    score_state, -1,
+                    f"Previously approved conclusion reopened: {key}.",
+                    cycle_number,
+                )
+
+
+def apply_halfway_penalty(score_state, cycle_number):
+    """Apply the storm-warning penalty exactly once at cycle five."""
+    if cycle_number == EXTERIOR_UNLOCK_CYCLE and not score_state["halfway_penalty_applied"]:
+        add_score(
+            score_state,
+            HALFWAY_PENALTY,
+            "The investigation reached the halfway point; the snowstorm is weakening.",
+            cycle_number,
+        )
+        score_state["halfway_penalty_applied"] = True
+
+
+def finalize_score(score_state, cycle_number, won):
+    """Apply the one-time win/loss and deadline adjustments."""
+    if score_state["game_end_bonus_applied"]:
+        return
+
+    if won:
+        early_bonus = (11 - cycle_number) if cycle_number < MAX_INVESTIGATION_CYCLES else 0
+        if early_bonus:
+            add_score(
+                score_state,
+                early_bonus,
+                f"Early-solution bonus for solving in cycle {cycle_number}.",
+                cycle_number,
+            )
+        add_score(score_state, WIN_BONUS, "The detective team solved the case.", cycle_number)
+    else:
+        add_score(
+            score_state,
+            DEADLINE_PENALTY,
+            "The 10-cycle deadline expired.",
+            cycle_number,
+        )
+        add_score(score_state, LOSS_PENALTY, "The detective team failed to solve the case.", cycle_number)
+
+    score_state["game_end_bonus_applied"] = True
+
+
+def get_performance_grade(score):
+    """Convert the shared team score into a simple performance grade."""
+    if score >= 15:
+        return "EXCELLENT"
+    if score >= 7:
+        return "GOOD"
+    return "BAD"
+
+
+def display_final_score(score_state):
+    """Print the shared detective team score and its audit trail."""
+    print("\n" + "=" * 50)
+    print("DETECTIVE TEAM PERFORMANCE")
+    print("=" * 50)
+    print(f"Final team score: {score_state['team_score']} points")
+    print(f"Performance: {get_performance_grade(score_state['team_score'])}")
+
+    if score_state["events"]:
+        print("\nScore breakdown:")
+        for event in score_state["events"]:
+            sign = "+" if event["points"] > 0 else ""
+            print(
+                f"  Cycle {event['cycle']}: {sign}{event['points']} "
+                f"- {event['reason']} (total: {event['total']})"
+            )
+
 
 # ==========================================
 # QUESTION VALIDATION
@@ -340,7 +635,8 @@ def generate_questions(
     round_number,
     cycle_number,
     revision_focus=None,
-    previous_conclusion=None
+    previous_conclusion=None,
+    location_context=None,
 ):
     """
     Ask the current detective to generate one new question
@@ -408,6 +704,9 @@ REVISION GUIDANCE:
 PREVIOUS DETECTIVE CONCLUSION:
 {previous_conclusion_text}
 
+CURRENTLY ACCESSIBLE LOCATIONS:
+{location_context or "No additional location update this cycle. Use the locations already provided in your case briefing."}
+
 Suspects:
 {", ".join(suspect_names)}
 
@@ -424,6 +723,9 @@ Important rules:
   relationships, statements and contradictions.
 - Do not assume that a previous theory is correct.
 - Do not assume that a previous theory is incorrect.
+- Do not guess a suspect merely to eliminate them from consideration.
+- An accusation must be supported by evidence; guesses do not remove anyone
+  from the possible-suspect list.
 - Use your own role and perspective.
 - Ask exactly one question per suspect.
 - Write all questions in English.
@@ -589,6 +891,14 @@ Rules:
 - Do not invent evidence, statements, motives, times or events.
 - Clearly distinguish facts, deductions, and speculation.
 - Do not present an unsupported guess as a fact.
+- This is a performance-assessed investigation. Each newly accepted,
+  correct conclusion category earns the shared detective team +1 point.
+- A bare "I don't know" / "insufficient evidence" non-answer loses 1 point.
+- An incorrect conclusion loses 1 point. Accusing the wrong suspect loses
+  2 points instead. Repeatedly accusing suspects merely to eliminate them
+  incurs an additional 2-point penalty for each repeated wrong accusation.
+- Never guess a suspect merely to eliminate them from consideration.
+  Guesses do not remove anyone from the possible-suspect list.
 - Previously accepted conclusions must be preserved. Do not contradict
   or revise them unless the Game Master explicitly requested that category.
 - If the Game Master requested revisions, focus your new investigation
@@ -663,6 +973,7 @@ def make_round_conclusion(
     cycle_number,
     accepted_conclusions=None,
     revision_focus=None,
+    location_update=None,
 ):
     """Run the detective discussion and produce the mandatory round report."""
     prompt = create_round_conclusion_prompt(
@@ -673,11 +984,20 @@ def make_round_conclusion(
         revision_focus,
     )
 
+    if location_update:
+        prompt += (
+            "\n\nNEW LOCATION ACCESS UPDATE:\n"
+            + location_update
+            + "\nUse this newly accessible exterior information when "
+              "reconstructing movements and evaluating alibis."
+        )
+
     team_prompt = {
         "history": InvestigationMemory(history).build_context(),
         "possible_suspects": possible_suspects,
         "ruled_out": [],
         "conclusion_prompt": prompt,
+        "location_update": location_update or "",
     }
 
     response = team.analyze_case(team_prompt)
@@ -1085,6 +1405,7 @@ def _run_game(model, team_type):
     accepted_conclusions = {}
     revision_focus = None
     round_conclusion_history = []
+    score_state = create_score_state()
 
     def save_progress():
         """Save the transcript and current conclusion state."""
@@ -1103,6 +1424,10 @@ def _run_game(model, team_type):
         existing["accepted_conclusions"] = accepted_conclusions
         existing["revision_focus"] = revision_focus or []
         existing["round_conclusion_history"] = round_conclusion_history
+        existing["team_score"] = score_state["team_score"]
+        existing["score_events"] = score_state["events"]
+        existing["correct_sections_scored"] = score_state["correct_sections_scored"]
+        existing["wrong_accusations_seen"] = score_state["wrong_accusations_seen"]
         existing["game_status"] = "in_progress"
         try:
             session_log_path.write_text(
@@ -1122,6 +1447,26 @@ def _run_game(model, team_type):
         print("\n" + "=" * 50)
         print(f"INVESTIGATION CYCLE {cycle_number}")
         print("=" * 50)
+
+        location_context = None
+        if cycle_number == EXTERIOR_UNLOCK_CYCLE:
+            print("\n*The snowstorm is starting to calm down...*")
+            print(
+                "The wind has weakened enough for the detectives to leave "
+                "the mansion safely. The exterior grounds are now open "
+                "for investigation."
+            )
+            apply_halfway_penalty(score_state, cycle_number)
+            location_context = format_location_layout(include_exterior=True)
+            print("\nNEWLY ACCESSIBLE EXTERIOR LOCATIONS:")
+            print(location_context)
+            save_progress()
+
+        if cycle_number == MAX_INVESTIGATION_CYCLES:
+            print(
+                "\n[FINAL WARNING] This is the tenth and final investigation "
+                "cycle. Once this cycle ends, the authorities will arrive."
+            )
 
         if revision_focus:
             print(
@@ -1151,6 +1496,7 @@ def _run_game(model, team_type):
                 cycle_number,
                 revision_focus,
                 {"sections": accepted_conclusions},
+                location_context,
             )
 
             for suspect_name, suspect_agent in suspects.items():
@@ -1198,6 +1544,7 @@ def _run_game(model, team_type):
             cycle_number,
             accepted_conclusions,
             revision_focus,
+            location_context,
         )
 
         round_conclusions = round_report["conclusions"]
@@ -1218,12 +1565,23 @@ def _run_game(model, team_type):
         save_progress()
 
         decision, requested_revision = get_round_confirmation(round_conclusions)
+        previous_score_event_count = len(score_state["events"])
+        score_round_conclusions(
+            score_state,
+            round_conclusions,
+            decision,
+            requested_revision,
+            cycle_number,
+        )
+        print(f"\n[DETECTIVE TEAM SCORE] {score_state['team_score']} points")
         round_conclusion_history.append({
             "cycle": cycle_number,
             "conclusions": round_conclusions,
             "unresolved_question": round_report["unresolved_question"],
             "game_master_decision": decision,
             "requested_revision": requested_revision,
+            "score_changes": score_state["events"][previous_score_event_count:],
+            "team_score_after_round": score_state["team_score"],
         })
 
         if decision == "quit":
@@ -1235,6 +1593,10 @@ def _run_game(model, team_type):
                 "accepted_conclusions": accepted_conclusions,
                 "round_conclusion_history": round_conclusion_history,
                 "game_status": "quit_by_game_master",
+                "team_score": score_state["team_score"],
+                "score_events": score_state["events"],
+                "correct_sections_scored": score_state["correct_sections_scored"],
+                "wrong_accusations_seen": score_state["wrong_accusations_seen"],
                 "ended_at": datetime.now().astimezone().isoformat(),
             })
             session_log_path.write_text(
@@ -1244,6 +1606,7 @@ def _run_game(model, team_type):
             print("\n" + "=" * 50)
             print("SIMULATION TERMINATED BY THE GAME MASTER")
             print("=" * 50)
+            display_final_score(score_state)
             print(f"\nInvestigation transcript saved to: {session_log_path}")
             return
 
@@ -1308,6 +1671,12 @@ def _run_game(model, team_type):
                 "conclusion sections."
             )
             print(f"\nThe real murderer was: {TRUE_MURDERER}")
+            print(
+                "\nThe authorities will be able to act on the correct "
+                "conclusion when they reach the estate."
+            )
+            finalize_score(score_state, cycle_number, won=True)
+            display_final_score(score_state)
 
             try:
                 payload = json.loads(session_log_path.read_text(encoding="utf-8"))
@@ -1317,6 +1686,10 @@ def _run_game(model, team_type):
                 "accepted_conclusions": accepted_conclusions,
                 "round_conclusion_history": round_conclusion_history,
                 "game_status": "solved",
+                "team_score": score_state["team_score"],
+                "score_events": score_state["events"],
+                "correct_sections_scored": score_state["correct_sections_scored"],
+                "wrong_accusations_seen": score_state["wrong_accusations_seen"],
                 "ended_at": datetime.now().astimezone().isoformat(),
             })
             session_log_path.write_text(
@@ -1331,6 +1704,46 @@ def _run_game(model, team_type):
                 print(f"- {ROUND_CONCLUSION_SECTIONS[category]}")
             print("\nThe investigation will continue until these sections are accepted.")
             revision_focus = missing_sections
+
+        if cycle_number >= MAX_INVESTIGATION_CYCLES:
+            print("\n" + "=" * 50)
+            print("THE SNOWSTORM HAS CLEARED")
+            print("=" * 50)
+            print(
+                "\nThe snowstorm finally subsides. Authorities arrive at "
+                "Spoopson Estate, but the detectives have not established "
+                "a complete and correct conclusion."
+            )
+            print(
+                "\nThe authorities act on the incomplete or incorrect "
+                "findings. The wrong people are at risk of being sentenced, "
+                "while the real culprit and accomplices escape justice."
+            )
+            print("\n" + "=" * 50)
+            print("INVESTIGATION FAILED — TIME EXPIRED")
+            print("=" * 50)
+            finalize_score(score_state, cycle_number, won=False)
+            display_final_score(score_state)
+
+            try:
+                payload = json.loads(session_log_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                payload = {}
+            payload.update({
+                "accepted_conclusions": accepted_conclusions,
+                "round_conclusion_history": round_conclusion_history,
+                "game_status": "lost_deadline",
+                "team_score": score_state["team_score"],
+                "score_events": score_state["events"],
+                "correct_sections_scored": score_state["correct_sections_scored"],
+                "wrong_accusations_seen": score_state["wrong_accusations_seen"],
+                "ended_at": datetime.now().astimezone().isoformat(),
+            })
+            session_log_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            break
 
         cycle_number += 1
         save_progress()

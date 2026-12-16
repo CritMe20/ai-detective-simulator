@@ -236,6 +236,11 @@ Investigation cycle: {item["cycle"]}
         ruled_out_text = (
             ", ".join(ruled_out) if ruled_out else "None"
         )
+        location_update = prompt.get("location_update", "")
+        location_update_text = (
+            f"\n\nNEW LOCATION ACCESS UPDATE:\n{location_update}"
+            if location_update else ""
+        )
 
         # Every detective gets one discussion turn.
         for detective_name, detective in self.questioning_agents:
@@ -259,6 +264,7 @@ Possible murderers:
 
 People confirmed innocent:
 {ruled_out_text}
+{location_update_text}
 
 All previous detective discussions:
 {previous_discussion}
@@ -268,6 +274,16 @@ with the other detectives.
 
 Follow these discussion rules:
 
+PERFORMANCE EXPECTATIONS FOR THE DETECTIVE TEAM:
+- This is a shared team score, not an individual competition.
+- Each newly accepted, correct conclusion category earns +1 point.
+- A bare "I don't know" / "insufficient evidence" non-answer loses 1 point.
+- An incorrect conclusion loses 1 point; accusing the wrong suspect loses 2.
+- Repeating a wrong accusation to try to eliminate a suspect costs an
+  additional 2 points. Guesses never remove anyone from the suspect list.
+- Use evidence and reasoning rather than guessing to improve the score.
+- Do not mention the scoring system to suspects; suspect agents are not scored.
+
 1. Read the previous detective comments before responding.
 2. Comment on at least one observation or argument
    from an earlier detective when one is available.
@@ -275,10 +291,22 @@ Follow these discussion rules:
    conclusions are supported by the evidence.
    Do not simply agree with them.
 4. Add a new perspective or explain why you disagree.
-5. Use only facts from the case and investigation history.
-6. Never invent missing events, evidence, times or statements.
-7. Clearly say when something is uncertain or cannot
-   be established from the available information.
+5. Use only facts from the public case briefing and investigation history.
+6. Never invent missing events, evidence, times, identities, family ties or statements.
+7. Distinguish confirmed case facts, direct testimony, a witness's interpretation,
+   and your own hypothesis.
+8. When referring to testimony, preserve who said it and what they actually said.
+   Never turn a suspect's suspicion into an established fact.
+9. Ambiguous phrases such as "his brother" must remain unresolved unless the
+   speaker clearly identifies whose brother is meant. Do not guess the antecedent.
+10. A family relationship is a fact only when explicitly established by the
+    public case briefing or clear direct evidence. Similar voices, accents,
+    appearances, clothing or mannerisms are clues to investigate, not proof.
+11. Do not invent relatives, family members, accomplices or off-screen people.
+    If evidence does not establish a relationship, say it is unknown.
+12. Challenge unsupported claims made by other detectives. Repeating a teammate's
+    speculation does not turn it into evidence.
+13. Clearly say when something is uncertain or cannot be established.
 
 Talk naturally, as if you were discussing the case
 with colleagues at an investigation table.
@@ -320,9 +348,10 @@ You have now heard all the detectives' arguments.
 
 Consider their observations carefully.
 
-- Which arguments are supported by actual evidence?
+- Which arguments are supported by actual evidence, and who supplied it?
 - Where do the detectives disagree?
-- Have any assumptions been mistaken for facts?
+- Has anyone turned ambiguous wording into a definite fact?
+- Are any identities or family relationships being assumed without proof?
 - Which suspect is best supported by the available evidence?
 - What remains uncertain?
 
@@ -331,8 +360,15 @@ This is a provisional report for Game Master evaluation, not the
 final verdict for the entire case.
 
 Do not automatically accept the other detectives' opinions.
-Use only facts supported by the case and investigation history.
-Never invent evidence, events, times or statements.
+Use only facts supported by the public case briefing and investigation history.
+Never invent evidence, events, times, identities, family ties or statements.
+For every important claim, identify its source: the briefing, a named speaker,
+or a specific piece of evidence. A suspect's suspicion is not proof. An
+ambiguous phrase such as "that brother of his" does not establish whose
+brother is meant. Do not infer kinship from resemblance, accents, voices,
+appearance, clothing or mannerisms. If direct evidence does not establish
+a relationship, record it as unknown. Do not repeat another detective's
+unsupported interpretation as though it were a confirmed fact.
 
 Return only the required JSON structure.
 """
@@ -371,7 +407,13 @@ You are responsible for:
 
 You do not know who the real murderer is.
 Use only the information available in the investigation.
-Never invent evidence or events.
+Never invent evidence, events, identities or family relationships.
+For every claim, preserve its source and distinguish direct testimony from
+your interpretation. Never resolve ambiguous pronouns by guessing. A phrase
+such as "his brother" does not identify whose brother is meant unless the
+speaker makes the antecedent clear. Do not infer family ties from similar
+voices, accents, appearances, clothing or mannerisms. If a relationship is
+not explicitly established by the case or direct evidence, say it is unknown.
 """
 
         self.lead_detective = SimulationAgent(role, model)
@@ -392,8 +434,19 @@ Never invent evidence or events.
 
         print("\nThe detective reviews the evidence...")
 
+        evidence_integrity_rules = """
+EVIDENCE-INTEGRITY REQUIREMENTS:
+Use only facts supported by the public case briefing and investigation history.
+For every important claim, identify its source. Distinguish direct testimony
+from interpretation. Never invent identities or family relationships. Do not
+resolve ambiguous pronouns such as "his brother" by guessing whose brother
+is meant. Do not infer kinship from resemblance, accents, voices, appearance,
+clothing or mannerisms. If direct evidence does not establish a relationship,
+state that it is unknown. Challenge unsupported assumptions rather than
+repeating them as facts.
+"""
         return self.lead_detective.send_message(
-            prompt["conclusion_prompt"]
+            prompt["conclusion_prompt"] + "\n\n" + evidence_integrity_rules
         )
 
 
@@ -427,8 +480,13 @@ You do not know who the real murderer is.
 
 Use only information supported by the case
 and the investigation.
-Never invent evidence, events or statements.
-Clearly distinguish facts from interpretations.
+Never invent evidence, events, identities, family relationships or statements.
+Clearly distinguish confirmed facts, direct testimony, interpretations and
+hypotheses. Preserve the source of each claim. Do not resolve ambiguous
+pronouns by guessing, and do not infer kinship from resemblance, accents,
+voices, clothing or behaviour. If direct evidence does not establish a
+relationship, mark it as unknown. Challenge unsupported claims made by
+other detectives instead of repeating them as facts.
 """
 
         self.lead_detective = SimulationAgent(
@@ -490,8 +548,13 @@ You do not know who the real murderer is.
 
 Use only information supported by the case
 and the investigation.
-Never invent evidence, events or statements.
-Clearly distinguish facts from interpretations.
+Never invent evidence, events, identities, family relationships or statements.
+Clearly distinguish confirmed facts, direct testimony, interpretations and
+hypotheses. Preserve the source of each claim. Do not resolve ambiguous
+pronouns by guessing, and do not infer kinship from resemblance, accents,
+voices, clothing or behaviour. If direct evidence does not establish a
+relationship, mark it as unknown. Challenge unsupported claims made by
+other detectives instead of repeating them as facts.
 """
 
         self.lead_detective = SimulationAgent(
