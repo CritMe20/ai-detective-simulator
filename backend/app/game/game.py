@@ -2034,7 +2034,7 @@ def _run_game(model, team_type, role_mode="individual_roles"):
                 "final_conclusion_assessment": assessment,
                 "final_conclusion_feedback": feedback,
                 "detectives_won": detectives_won,
-                "game_status": "solved" if detectives_won else "lost_deadline",
+                "game_status": "solved" if detectives_won else "lost_final_verdict",
                 "team_score": score_state["team_score"],
                 "score_events": score_state["events"],
                 "correct_sections_scored": score_state["correct_sections_scored"],
