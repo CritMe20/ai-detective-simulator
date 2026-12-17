@@ -1569,7 +1569,7 @@ def _run_game(model, team_type, role_mode="individual_roles"):
 
         if cycle_number == MAX_INVESTIGATION_CYCLES:
             print(
-                "\n[FINAL WARNING] This is the sixth and final investigation 
+                "\n[FINAL WARNING] This is the sixth and final investigation "
                 "cycle. Once this cycle ends, the authorities will arrive."
             )
 
@@ -1875,7 +1875,8 @@ def _run_game(model, team_type, role_mode="individual_roles"):
         for category in incomplete_sections:
             status = conclusion_status.get(category, "not yet accepted")
             print(f"- {ROUND_CONCLUSION_SECTIONS[category]} ({status})")
-        print(\n            "\nThe investigation will continue. Partially solved sections "
+        print(
+            "\nThe investigation will continue. Partially solved sections "
             "remain open for further investigation."
         )
 
