@@ -174,7 +174,8 @@ def score_round_conclusions(
         if category not in score_state["partial_sections_scored"]:
             add_score(
                 score_state, 1,
-                f"Partially correct conclusion: {ROUND_CONCLUSION_SECTIONS.get(category, category)}.",
+                "Partially correct conclusion: "
+                f"{ROUND_CONCLUSION_SECTIONS.get(category, category)}.",
                 cycle_number,
             )
             score_state["partial_sections_scored"].append(category)
@@ -185,7 +186,8 @@ def score_round_conclusions(
         ):
             add_score(
                 score_state, 1,
-                f"Completely solved conclusion: {ROUND_CONCLUSION_SECTIONS.get(category, category)}.",
+                "Completely solved conclusion: "
+                f"{ROUND_CONCLUSION_SECTIONS.get(category, category)}.",
                 cycle_number,
             )
             score_state["complete_sections_scored"].append(category)
@@ -1358,7 +1360,10 @@ def get_round_confirmation(round_conclusions):
             if requested:
                 decision, requested_revision = "revise", requested
                 break
-            print("Invalid revision request. Use the displayed conclusion numbers or category names.")
+            print(
+                "Invalid revision request. Use the displayed conclusion "
+                "numbers or category names."
+            )
             continue
         print("Please answer yes, no, revise: sections, reference, rubric, or quit game.")
 
@@ -1831,9 +1836,15 @@ def _run_game(model, team_type, role_mode="individual_roles"):
             print("\n" + "=" * 50)
             print("CASE SOLVED!")
             print("=" * 50)
-            print("\nThe Game Master has marked all five required conclusion sections as completely solved.")
+            print(
+                "\nThe Game Master has marked all five required "
+                "conclusion sections as completely solved."
+            )
             print(f"\nThe real murderer was: {TRUE_MURDERER}")
-            print("\nThe authorities will be able to act on the correct conclusion when they reach the estate.")
+            print(
+                "\nThe authorities will be able to act on the correct "
+                "conclusion when they reach the estate."
+            )
             finalize_score(score_state, cycle_number, won=True)
             display_final_score(score_state)
 
