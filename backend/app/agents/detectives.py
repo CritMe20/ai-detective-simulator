@@ -13,7 +13,7 @@ from camel.agents import ChatAgent
 # Minimum spacing between requests. This helps with RPM limits, but does
 # not guarantee that token or daily quotas will be available.
 API_CALL_INTERVAL = 15
-API_MAX_ATTEMPTS = 5
+API_MAX_ATTEMPTS = 2
 API_BACKOFF_BASE_SECONDS = 5
 API_BACKOFF_MAX_SECONDS = 60
 
