@@ -559,7 +559,7 @@ class ThreeAgentTeam(DetectiveTeam):
     Three detectives investigate the same case with separate specialist roles.
     """
 
-    def __init__(self, model, case_description):
+    def __init__(self, model, case_description, role_mode="individual_roles"):
         super().__init__(model)
 
         shared_rules = f"""
@@ -603,6 +603,43 @@ what is established versus hypothetical, and what evidence should be sought
 next. Never infer facts that the evidence does not support. You participate
 in the team's later discussion and help prepare the shared conclusion.
 """
+
+        if role_mode == "all_interrogators":
+            interrogator_role = shared_rules + """
+YOUR ROLE: INVESTIGATOR
+You are one of three equally responsible detectives. Your primary task is
+suspect interrogation. Generate one new question for each suspect per cycle,
+using earlier answers to pursue contradictions, alibis, motives and unresolved
+details. All three detectives question suspects and later participate equally
+in the shared team discussion. You have no dedicated field or forensic role.
+"""
+            agents = [
+                SimulationAgent(
+                    interrogator_role + f"\nYour identifier is Detective {number}.",
+                    model,
+                )
+                for number in range(1, 4)
+            ]
+            self.lead_detective = agents[0]
+            self.detectives = agents
+            self.questioning_agents = [
+                (f"Detective {number}", agent)
+                for number, agent in enumerate(agents, start=1)
+            ]
+            self.discussion_agents = list(self.questioning_agents)
+            self.field_investigator = None
+            self.forensic_analyst = None
+            self.discussion_roles = {
+                f"Detective {number}": (
+                    "Interrogator: question suspects, pursue contradictions, "
+                    "and contribute evidence-based reasoning to the shared discussion."
+                )
+                for number in range(1, 4)
+            }
+            return
+
+        if role_mode != "individual_roles":
+            raise ValueError("Invalid three-agent role configuration.")
 
         self.lead_detective = SimulationAgent(lead_role, model)
         second_detective = SimulationAgent(field_role, model)
