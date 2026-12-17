@@ -73,7 +73,7 @@ def format_location_layout(include_exterior=False):
     return "\n".join(lines)
 
 
-def create_detective_team(team_type, model):
+def create_detective_team(team_type, model, role_mode="individual_roles")
     """
     Create a detective team based on the selected configuration.
 
@@ -101,4 +101,7 @@ def create_detective_team(team_type, model):
 
     # Never pass CASE_DESCRIPTION, MURDER_SOLUTION, TIMELINE,
     # hidden evidence notes, or private character information here.
+    if team_type == "3":
+        return team_class(model, public_briefing, role_mode=role_mode)
+
     return team_class(model, public_briefing)
