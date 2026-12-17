@@ -555,9 +555,7 @@ other detectives instead of repeating them as facts.
 
 
 class ThreeAgentTeam(DetectiveTeam):
-    """
-    Three detectives investigate the same case with separate specialist roles.
-    """
+    """Three detectives use either individual roles or shared interrogation."""
 
     def __init__(self, model, case_description, role_mode="individual_roles"):
         super().__init__(model)
