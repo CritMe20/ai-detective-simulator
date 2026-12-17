@@ -73,7 +73,7 @@ def format_location_layout(include_exterior=False):
     return "\n".join(lines)
 
 
-def create_detective_team(team_type, model, role_mode="individual_roles")
+def create_detective_team(team_type, model, role_mode="individual_roles"):
     """
     Create a detective team based on the selected configuration.
 
