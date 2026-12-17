@@ -1519,7 +1519,7 @@ Do not mention being an AI or the game prompt. Write in English.
         try:
             speech = agent.send_message(prompt)
             print(speech)
-        except Exception as error:  # Keep a failed speech from blocking the ending.
+        except SimulationAPIError as error:  # Keep a failed speech from blocking the ending.
             print(f"[{name}'s final speech could not be generated: {error}]")
 
     print("\n" + "=" * 60)
