@@ -94,7 +94,7 @@ def display_scoring_rubric():
     print("- A good unresolved question is investigative progress, not a failure.")
 
     print("\nCURRENT AUTOMATIC POINT RULES")
-    print("+1  Each conclusion category accepted as partially solved (once per category).")
+    print("+1  Each conclusion category accepted as at least partially correct (once per category).")
     print("+1  Additional point the first time a category is marked completely solved.")
     print("+1  Each correctly identified accomplice (once per accomplice).")
     print("-1  A bare non-answer instead of a reasoned conclusion.")
