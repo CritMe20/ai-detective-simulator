@@ -34,17 +34,22 @@ def select_team():
             if choice == "3":
                 print("\nCHOOSE DETECTIVE ROLES")
                 print("=" * 40)
-                print("1. Individual roles (lead interrogator, field investigator, forensic analyst)")
+                print("1. Individual roles: lead interrogator, field investigator, forensic analyst")
                 print("2. All three detectives are interrogators")
                 while True:
-                    role_choice = input("\nChoose a role configuration (1/2): ").strip()
+                    role_choice = input(
+                        "
+Choose a role configuration (1/2): "
+                    ).strip()
                     if role_choice == "1":
                         return choice, "individual_roles"
                     if role_choice == "2":
                         return choice, "all_interrogators"
                     print("Please choose 1 or 2.")
 
-            print("\nWith one or two detectives, all selected detectives participate in suspect interrogations.")
+            print(\n                "\nWith one or two detectives, all selected detectives "
+                "participate in suspect interrogations."
+            )
             return choice, "all_interrogators"
 
         print("Please choose 1, 2 or 3.")
