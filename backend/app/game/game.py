@@ -276,7 +276,11 @@ def finalize_score(score_state, cycle_number, won):
         return
 
     if won:
-        early_bonus = (MAX_INVESTIGATION_CYCLES + 1 - cycle_number) if cycle_number < MAX_INVESTIGATION_CYCLES else 0
+        early_bonus = (
+            MAX_INVESTIGATION_CYCLES + 1 - cycle_number
+            if cycle_number < MAX_INVESTIGATION_CYCLES
+            else 0
+        )
         if early_bonus:
             add_score(
                 score_state,
@@ -1729,7 +1733,9 @@ def _run_game(model, team_type, role_mode="individual_roles"):
 
         save_progress()
 
-        decision, requested_revision, accepted_statuses = get_round_confirmation(round_conclusions)
+        decision, requested_revision, accepted_statuses = (
+            get_round_confirmation(round_conclusions)
+        )
         previous_score_event_count = len(score_state["events"])
         score_round_conclusions(
             score_state,
@@ -1858,7 +1864,9 @@ def _run_game(model, team_type, role_mode="individual_roles"):
         for category in incomplete_sections:
             status = conclusion_status.get(category, "not yet accepted")
             print(f"- {ROUND_CONCLUSION_SECTIONS[category]} ({status})")
-        print("\nThe investigation will continue. Partially solved sections remain open for further investigation.")
+        print(\n            "\nThe investigation will continue. Partially solved sections "
+            "remain open for further investigation."
+        )
 
         if cycle_number >= MAX_INVESTIGATION_CYCLES:
             print("\n" + "=" * 50)
