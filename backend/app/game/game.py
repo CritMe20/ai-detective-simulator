@@ -45,8 +45,8 @@ from backend.app.game.moderator import (
 # INVESTIGATION LIMIT AND TEAM SCORING
 # ==========================================
 
-MAX_INVESTIGATION_CYCLES = 10
-EXTERIOR_UNLOCK_CYCLE = 5
+MAX_INVESTIGATION_CYCLES = 6
+EXTERIOR_UNLOCK_CYCLE = 3
 HALFWAY_PENALTY = -2
 DEADLINE_PENALTY = -5
 WIN_BONUS = 5
@@ -59,6 +59,8 @@ def create_score_state():
         "team_score": 0,
         "events": [],
         "correct_sections_scored": [],
+        "partial_sections_scored": [],
+        "complete_sections_scored": [],
         "wrong_accusations_seen": [],
         "halfway_penalty_applied": False,
         "game_end_bonus_applied": False,
@@ -145,16 +147,10 @@ def score_round_conclusions(
     round_conclusions,
     decision,
     requested_revision,
+    accepted_statuses,
     cycle_number,
 ):
-    """Score only the shared detective team's conclusions.
-
-    Game Master approval is the authority for whether a conclusion is correct.
-    Each accepted conclusion category is rewarded once; each of the two
-    correctly identified accomplices can earn a separate point. This prevents
-    repeated accepted sections from being used to farm points. Rejected guesses can incur a penalty
-    again when repeated in a later round.
-    """
+    """Reward partial progress and one-time promotion to complete."""
     if decision == "yes":
         accepted_categories = list(round_conclusions)
     elif decision == "revise":
@@ -166,19 +162,40 @@ def score_round_conclusions(
         accepted_categories = []
 
     for category in accepted_categories:
-        text = round_conclusions[category]
-        if _contains_bare_nonanswer(text):
+        conclusion = round_conclusions[category]
+        if _contains_bare_nonanswer(conclusion):
             add_score(
                 score_state, -1,
                 f"Non-answer / unsupported uncertainty in {category}.",
                 cycle_number,
             )
-        elif category == "accomplices":
+            continue
+
+        if category not in score_state["partial_sections_scored"]:
+            add_score(
+                score_state, 1,
+                f"Partially correct conclusion: {ROUND_CONCLUSION_SECTIONS.get(category, category)}.",
+                cycle_number,
+            )
+            score_state["partial_sections_scored"].append(category)
+
+        if (
+            accepted_statuses.get(category) == "complete"
+            and category not in score_state["complete_sections_scored"]
+        ):
+            add_score(
+                score_state, 1,
+                f"Completely solved conclusion: {ROUND_CONCLUSION_SECTIONS.get(category, category)}.",
+                cycle_number,
+            )
+            score_state["complete_sections_scored"].append(category)
+
+        if category == "accomplices":
             identified_accomplices = [
                 name for name in TRUE_ACCOMPLICES
                 if re.search(
                     rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])",
-                    text,
+                    conclusion,
                     re.IGNORECASE,
                 )
             ]
@@ -191,14 +208,10 @@ def score_round_conclusions(
                         cycle_number,
                     )
                     score_state["correct_sections_scored"].append(score_key)
-        elif category not in score_state["correct_sections_scored"]:
-            label = ROUND_CONCLUSION_SECTIONS.get(category, category)
-            add_score(score_state, 1, f"Correct conclusion: {label}.", cycle_number)
-            score_state["correct_sections_scored"].append(category)
 
     if decision == "no":
-        for category, text in round_conclusions.items():
-            if _contains_bare_nonanswer(text):
+        for category, conclusion in round_conclusions.items():
+            if _contains_bare_nonanswer(conclusion):
                 add_score(
                     score_state, -1,
                     f"Non-answer / unsupported uncertainty in {category}.",
@@ -206,7 +219,7 @@ def score_round_conclusions(
                 )
                 continue
 
-            wrong_accusations = _wrong_accusation_names(text, category)
+            wrong_accusations = _wrong_accusation_names(conclusion, category)
             if wrong_accusations:
                 for name in wrong_accusations:
                     if (
@@ -230,7 +243,7 @@ def score_round_conclusions(
                             )
                         else:
                             score_state["wrong_accusations_seen"].append(name)
-                # A wrong suspect accusation replaces the generic -1 penalty.
+
                 if any(
                     (category == "culprit" and name != TRUE_MURDERER)
                     or (category == "accomplices" and name not in TRUE_ACCOMPLICES)
@@ -244,33 +257,9 @@ def score_round_conclusions(
                 cycle_number,
             )
 
-    elif decision == "revise":
-        # Reopening an already-approved section withdraws its earlier reward
-        # until the revised conclusion is approved again.
-        for category in requested_revision:
-            if category == "accomplices":
-                previous_keys = [
-                    key for key in score_state["correct_sections_scored"]
-                    if key.startswith("accomplice:")
-                ]
-            else:
-                previous_keys = (
-                    [category]
-                    if category in score_state["correct_sections_scored"]
-                    else []
-                )
-
-            for key in previous_keys:
-                score_state["correct_sections_scored"].remove(key)
-                add_score(
-                    score_state, -1,
-                    f"Previously approved conclusion reopened: {key}.",
-                    cycle_number,
-                )
-
 
 def apply_halfway_penalty(score_state, cycle_number):
-    """Apply the storm-warning penalty exactly once at cycle five."""
+    """Apply the storm-warning penalty exactly once at the halfway point."""
     if cycle_number == EXTERIOR_UNLOCK_CYCLE and not score_state["halfway_penalty_applied"]:
         add_score(
             score_state,
@@ -287,7 +276,7 @@ def finalize_score(score_state, cycle_number, won):
         return
 
     if won:
-        early_bonus = (11 - cycle_number) if cycle_number < MAX_INVESTIGATION_CYCLES else 0
+        early_bonus = (MAX_INVESTIGATION_CYCLES + 1 - cycle_number) if cycle_number < MAX_INVESTIGATION_CYCLES else 0
         if early_bonus:
             add_score(
                 score_state,
@@ -300,7 +289,7 @@ def finalize_score(score_state, cycle_number, won):
         add_score(
             score_state,
             DEADLINE_PENALTY,
-            "The 10-cycle deadline expired.",
+            f"The {MAX_INVESTIGATION_CYCLES}-cycle deadline expired.",
             cycle_number,
         )
         add_score(score_state, LOSS_PENALTY, "The detective team failed to solve the case.", cycle_number)
@@ -1558,7 +1547,7 @@ def _run_game(model, team_type):
 
         if cycle_number == MAX_INVESTIGATION_CYCLES:
             print(
-                "\n[FINAL WARNING] This is the tenth and final investigation "
+                "\n[FINAL WARNING] This is the sixth and final investigation 
                 "cycle. Once this cycle ends, the authorities will arrive."
             )
 
