@@ -1638,12 +1638,7 @@ def _run_game(model, team_type):
                 include_exterior=cycle_number >= EXTERIOR_UNLOCK_CYCLE,
                 searched_locations=[item["location_id"] for item in search_history],
             )
-            history_text = InvestigationMemory(investigation_history).build_context(
-                query=(
-                    "Select a location using unresolved testimony, physical clues, "
-                    "timeline and contradictions."
-                ),
-            )
+            history_text = InvestigationMemory(investigation_history).build_context()
             discovered_text = format_discovered_evidence(physical_evidence)
             selected_location, selection_reason = select_search_location(
                 team.field_investigator,
@@ -1682,14 +1677,7 @@ def _run_game(model, team_type):
             print("\n" + "=" * 50)
             print("DETECTIVE 3 — FORENSIC ANALYSIS")
             print("=" * 50)
-            forensic_history_text = InvestigationMemory(
-                investigation_history
-            ).build_context(
-                query=(
-                    "Analyze the murder timeline, witness contradictions and "
-                    "the newly discovered physical evidence."
-                ),
-            )
+            forensic_history_text = InvestigationMemory(investigation_history).build_context()
             search_outcome = (
                 "; ".join(item["finding"] for item in new_findings)
                 if new_findings
