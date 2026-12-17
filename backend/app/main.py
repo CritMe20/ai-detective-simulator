@@ -74,6 +74,8 @@ def main():
         model_platform=ModelPlatformType.GEMINI,
         model_type=ModelType.GEMINI_3_1_FLASH_LITE,
         model_config_dict=GeminiConfig().as_dict(),
+        timeout=60,
+        max_retries=0,
     )
 
     # Select and start the simulation.
