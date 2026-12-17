@@ -17,43 +17,45 @@ from backend.app.game.game import run_game
 
 
 def select_team():
-    """Ask the user to select a detective team."""
+    """Ask the user to select a detective team and role configuration."""
 
     print("\nSELECT DETECTIVE TEAM")
     print("=" * 40)
-
     print("1. Single-agent detective")
     print("2. Two-agent detective team")
     print("3. Three-agent detective team")
 
     while True:
-
         choice = input("\nChoose a version (1/2/3): ").strip()
 
-        if choice in ["1", "2", "3"]:
-            if choice == "3":
-                print("\nCHOOSE DETECTIVE ROLES")
-                print("=" * 40)
-                print("1. Individual roles: lead interrogator, field investigator, forensic analyst")
-                print("2. All three detectives are interrogators")
-                while True:
-                    role_choice = input(
-                        "
-Choose a role configuration (1/2): "
-                    ).strip()
-                    if role_choice == "1":
-                        return choice, "individual_roles"
-                    if role_choice == "2":
-                        return choice, "all_interrogators"
-                    print("Please choose 1 or 2.")
+        if choice not in {"1", "2", "3"}:
+            print("Please choose 1, 2 or 3.")
+            continue
 
-            print(\n                "\nWith one or two detectives, all selected detectives "
-                "participate in suspect interrogations."
+        if choice == "3":
+            print("\nCHOOSE DETECTIVE ROLES")
+            print("=" * 40)
+            print(
+                "1. Individual roles: lead interrogator, field investigator, "
+                "forensic analyst"
             )
-            return choice, "all_interrogators"
+            print("2. All three detectives are interrogators")
 
-        print("Please choose 1, 2 or 3.")
+            while True:
+                role_choice = input(
+                    "\nChoose a role configuration (1/2): "
+                ).strip()
+                if role_choice == "1":
+                    return choice, "individual_roles"
+                if role_choice == "2":
+                    return choice, "all_interrogators"
+                print("Please choose 1 or 2.")
 
+        print(
+            "\nWith one or two detectives, all selected detectives "
+            "participate in suspect interrogations."
+        )
+        return choice, "all_interrogators"
 
 def main():
     """Initialize and start the simulation."""
