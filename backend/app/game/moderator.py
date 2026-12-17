@@ -112,7 +112,12 @@ def display_scoring_rubric():
           "assess each as partial or complete. Reopen the selected sections.")
     print("\nAfter yes or revise, classify every accepted section as complete or partial.")
     print("Partially solved sections earn points but remain open for further investigation.")
-    print("The case is solved only when all five required sections are completely solved.")
+    print("The first five-cycle progress sections are provisional; cycle six always requires a final verdict.")
+    print("FINAL VERDICT WIN CONDITION:")
+    print("- Detectives win only if they name the actual murderer AND the complete, exact accomplice list.")
+    print("- Motive, accomplice motives, evidence, and event reconstruction are assessed separately.")
+    print("- Errors in those explanations do not change a correct culprit/accomplice verdict into a loss.")
+    print("- In cycle six, assess all six final sections as correct, partially correct, or incorrect.")
     print("Use 'revise' for mixed rounds. Avoid 'no' if some conclusions are "
           "accurate and others merely incomplete.")
     print("=" * 72)
