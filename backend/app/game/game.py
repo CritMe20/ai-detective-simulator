@@ -620,7 +620,7 @@ def format_previous_conclusion(conclusion):
         statuses = conclusion.get("statuses", {})
         return "\n".join(
             f"- {ROUND_CONCLUSION_SECTIONS.get(category, category)} "
-            f"[{statuses.get(category, 'accepted; status not specified')}]: {value}"
+            f"[{str(statuses.get(category, 'accepted; status not specified')).upper()}]: {value}"
             for category, value in sections.items()
         )
 
