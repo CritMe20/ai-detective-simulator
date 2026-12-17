@@ -400,7 +400,19 @@ LOCATION_LAYOUT = {
                 "Garden-side Entrance",
                 "Deck",
                 "Staff Entrance",
+                "Garden Shed",
             ],
+        },
+        {
+            "id": "garden_shed",
+            "name": "Garden Shed",
+            "area": "exterior",
+            "description": (
+                "An unlocked groundskeeping shed connected to the garden. "
+                "Gardening tools and chemicals are stored here."
+            ),
+            "map_position": [3, 7],
+            "connections": ["Garden"],
         },
         {
             "id": "garden_side_entrance",
@@ -570,11 +582,39 @@ EVIDENCE = {
         "implication": "Connor's cruel remark explains Mel's anger but does not establish that Connor killed the cat. Elias and Felix overheard the argument.",
         "reliability": "high",
     },
+    "garden_shed_chemicals": {
+        "finding": (
+            "The unlocked Garden Shed contains the Estate's gardening "
+            "chemicals, including weed killer."
+        ),
+        "implication": (
+            "This establishes that weed killer was available on the grounds, "
+            "but does not prove who accessed it or used it to poison Elias."
+        ),
+        "reliability": "high",
+    },
     "no_overseas_investments": {
         "finding": "Connor knows the company had no overseas investments.",
         "implication": "Felix's explanation for his argument with Elias is fabricated.",
         "reliability": "high",
     },
+}
+
+# Physical evidence that can be uncovered by searching a location.
+# This register is for the game engine only. It is not included in the
+# detectives' initial case briefing. The engine reveals only the finding
+# text after a location has actually been searched.
+LOCATION_SEARCH_EVIDENCE = {
+    "private_study": ["clean_teacup", "missing_letters"],
+    "conservatory": ["closed_conservatory"],
+    "garden": ["buried_cat"],
+    "garden_side_entrance": ["muddy_footprints"],
+    "garden_shed": ["garden_shed_chemicals"],
+}
+
+# The greenhouse and conservatory are the same location in this case.
+LOCATION_ALIASES = {
+    "greenhouse": "conservatory",
 }
 
 # Rumours are conversational leads, not confirmed case facts.
@@ -1100,7 +1140,7 @@ know the full murder plan. He is, however, responsible for the earlier
 death of Mel's cat. Do not conflate these two events.
 
 WHAT CERBERUS KNOWS:
-- The grounds, greenhouse, sheds and entrances better than anyone.
+- The grounds, conservatory, sheds and entrances better than anyone.
 - Gardening chemicals are kept in an unlocked shed.
 - He closed the conservatory and restricted access to it.
 - He killed Mel's cat, buried it in the garden and lied by remaining silent.

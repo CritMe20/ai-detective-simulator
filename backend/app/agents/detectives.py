@@ -168,6 +168,11 @@ class DetectiveTeam:
         self.lead_detective = None
         self.detectives = []
         self.questioning_agents = []
+        self.discussion_agents = []
+        self.field_investigator = None
+        self.forensic_analyst = None
+        self.discussion_roles = {}
+        self.forensic_history = []
 
         # Shared discussion record.
         # Each detective reads this before their own turn.
@@ -243,7 +248,7 @@ Investigation cycle: {item["cycle"]}
         )
 
         # Every detective gets one discussion turn.
-        for detective_name, detective in self.questioning_agents:
+        for detective_name, detective in self.discussion_agents:
 
             previous_discussion = self.format_discussion_history()
 
@@ -252,6 +257,9 @@ You are one of the detectives investigating this murder.
 
 You are currently taking your turn as:
 {detective_name}
+
+YOUR SPECIALIST RESPONSIBILITY:
+{self.discussion_roles.get(detective_name, "Contribute an independent evidence-based perspective.")}
 
 Investigation cycle:
 {self.discussion_cycle}
@@ -265,6 +273,12 @@ Possible murderers:
 People confirmed innocent:
 {ruled_out_text}
 {location_update_text}
+
+Physical evidence discovered so far:
+{prompt.get("physical_evidence", "No physical evidence has been recorded yet.")}
+
+Forensic analysis this cycle:
+{prompt.get("forensic_analysis", "No separate forensic analysis has been prepared this cycle.")}
 
 All previous detective discussions:
 {previous_discussion}
@@ -339,6 +353,14 @@ Write in natural English.
         complete_discussion = self.format_discussion_history()
 
         final_prompt = prompt["conclusion_prompt"] + f"""
+
+PHYSICAL EVIDENCE REGISTER
+
+{prompt.get("physical_evidence", "No physical evidence has been recorded yet.")}
+
+FORENSIC ANALYST REVIEW
+
+{prompt.get("forensic_analysis", "No separate forensic analysis has been prepared this cycle.")}
 
 DISCUSSION BETWEEN THE DETECTIVES
 
@@ -425,6 +447,10 @@ not explicitly established by the case or direct evidence, say it is unknown.
         self.questioning_agents = [
             ("Detective 1", self.lead_detective)
         ]
+        self.discussion_agents = list(self.questioning_agents)
+        self.discussion_roles = {
+            "Detective 1": "Lead investigator: connect testimony, evidence and the murder timeline."
+        }
 
     def analyze_case(self, prompt):
         """
@@ -508,6 +534,16 @@ other detectives instead of repeating them as facts.
             ("Detective 1", self.detectives[0]),
             ("Detective 2", self.detectives[1])
         ]
+        self.discussion_agents = list(self.questioning_agents)
+        self.discussion_roles = {
+            "Detective 1": (
+                "Lead investigator: connect testimony, evidence and the murder timeline."
+            ),
+            "Detective 2": (
+                "Independent investigator: challenge assumptions and identify gaps "
+                "in the evidence."
+            ),
+        }
 
     def analyze_case(self, prompt):
         """
@@ -520,69 +556,121 @@ other detectives instead of repeating them as facts.
 
 class ThreeAgentTeam(DetectiveTeam):
     """
-    Three detectives investigate and discuss the same case.
-    All detectives have the same instructions and equal responsibilities.
+    Three detectives investigate the same case with separate specialist roles.
     """
 
     def __init__(self, model, case_description):
         super().__init__(model)
 
-        detective_role = f"""
+        shared_rules = f"""
 You are a detective investigating a murder.
 
-Case information:
-
+Public case information:
 {case_description}
 
-You are part of a team of detectives.
-All detectives have equal responsibilities.
-
-Your task is to:
-- Investigate the suspects and their statements.
-- Examine clues, timelines and possible motives.
-- Find contradictions and unanswered questions.
-- Discuss your observations with the other detectives.
-- Evaluate whether conclusions are supported by evidence.
-
-You do not know who the real murderer is.
-
-Use only information supported by the case
-and the investigation.
+You do not know who the real murderer is. Use only information supported
+by the public case briefing, discovered evidence and suspect testimony.
 Never invent evidence, events, identities, family relationships or statements.
 Clearly distinguish confirmed facts, direct testimony, interpretations and
 hypotheses. Preserve the source of each claim. Do not resolve ambiguous
 pronouns by guessing, and do not infer kinship from resemblance, accents,
 voices, clothing or behaviour. If direct evidence does not establish a
-relationship, mark it as unknown. Challenge unsupported claims made by
-other detectives instead of repeating them as facts.
+relationship, mark it as unknown. Challenge unsupported claims rather than
+repeating them as facts.
 """
 
-        self.lead_detective = SimulationAgent(
-            detective_role,
-            model
-        )
+        lead_role = shared_rules + """
+YOUR ROLE: DETECTIVE 1 — LEAD INVESTIGATOR
+You conduct suspect interrogations. Generate one new question for each
+suspect per cycle, using earlier answers to pursue contradictions, alibis,
+motives and unresolved details. You coordinate the case but do not assume
+you know the solution.
+"""
+        field_role = shared_rules + """
+YOUR ROLE: DETECTIVE 2 — FIELD INVESTIGATOR
+You conduct one physical location search per investigation cycle. Select
+exactly one location from the locations the game engine says are accessible.
+Choose based on current leads and unanswered questions. Do not claim to have
+found anything: the game engine will report whether registered evidence is
+actually discovered. You also participate in the team's later discussion.
+"""
+        forensic_role = shared_rules + """
+YOUR ROLE: DETECTIVE 3 — FORENSIC ANALYST
+You do not interrogate suspects or choose the physical search location.
+After the field search, analyze the discovered evidence alongside testimony.
+Focus on chronology, forensic implications, contradictions, source reliability,
+what is established versus hypothetical, and what evidence should be sought
+next. Never infer facts that the evidence does not support. You participate
+in the team's later discussion and help prepare the shared conclusion.
+"""
 
-        second_detective = SimulationAgent(
-            detective_role,
-            model
-        )
-
-        third_detective = SimulationAgent(
-            detective_role,
-            model
-        )
+        self.lead_detective = SimulationAgent(lead_role, model)
+        second_detective = SimulationAgent(field_role, model)
+        third_detective = SimulationAgent(forensic_role, model)
 
         self.detectives = [
             self.lead_detective,
             second_detective,
-            third_detective
+            third_detective,
         ]
+        self.questioning_agents = [("Detective 1", self.lead_detective)]
+        self.discussion_agents = [
+            ("Detective 1", self.lead_detective),
+            ("Detective 2", second_detective),
+            ("Detective 3", third_detective),
+        ]
+        self.field_investigator = second_detective
+        self.forensic_analyst = third_detective
+        self.discussion_roles = {
+            "Detective 1": (
+                "Lead investigator: connect suspect interviews to physical findings "
+                "and direct the investigation."
+            ),
+            "Detective 2": (
+                "Field investigator: explain the search, distinguish discoveries "
+                "from empty searches, and identify promising future locations."
+            ),
+            "Detective 3": (
+                "Forensic analyst: test the timeline, compare evidence with testimony, "
+                "identify contradictions, and state what remains unproven."
+            ),
+        }
 
-        self.questioning_agents = [
-            ("Detective 1", self.detectives[0]),
-            ("Detective 2", self.detectives[1]),
-            ("Detective 3", self.detectives[2])
-        ]
+    def analyze_findings(self, history_text, physical_evidence, cycle_number):
+        """Have Detective 3 analyze the evidence discovered this cycle."""
+        if self.forensic_analyst is None:
+            return ""
+
+        prompt = f"""
+You are Detective 3, the forensic analyst.
+Investigation cycle: {cycle_number}
+
+Investigation history:
+{history_text}
+
+Physical evidence discovered so far:
+{physical_evidence}
+
+Analyze the evidence in relation to the witness statements and timeline.
+Identify:
+- What the physical evidence directly establishes.
+- Which witness statements it supports or contradicts.
+- Any timing or movement implications, without inventing exact times.
+- Which apparent links remain hypotheses rather than proof.
+- The most useful unresolved question or next investigative lead.
+
+Do not identify a culprit or accomplice unless the available evidence supports it.
+Do not reveal or guess hidden case information. Do not invent discoveries.
+Write 120-180 words in natural English. Use concise paragraphs, not JSON.
+"""
+        print("\n--- Detective 3: Forensic Analysis ---")
+        analysis = self.forensic_analyst.send_message(prompt)
+        print(analysis)
+        self.forensic_history.append({
+            "cycle": cycle_number,
+            "analysis": analysis,
+        })
+        return analysis
 
     def analyze_case(self, prompt):
         """

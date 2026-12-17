@@ -36,6 +36,11 @@ from backend.app.cases.case_chars_dice import (
     TRUE_ACCOMPLICES,
     TRUE_MURDERER,
 )
+from backend.app.game.investigation import (
+    discover_location_evidence,
+    format_discovered_evidence,
+    get_accessible_search_locations,
+)
 from backend.app.game.moderator import (
     display_moderator_reference,
     display_scoring_rubric,
@@ -463,6 +468,9 @@ def save_investigation_log(
     cycle_number,
     round_number,
     discussion_history=None,
+    physical_evidence=None,
+    search_history=None,
+    forensic_history=None,
 ):
     """Persist the complete transcript after each interaction.
 
@@ -477,6 +485,9 @@ def save_investigation_log(
         "investigation_history": history,
         "asked_questions": asked_questions,
         "detective_discussion_history": discussion_history or [],
+        "physical_evidence": physical_evidence or [],
+        "physical_search_history": search_history or [],
+        "forensic_analysis_history": forensic_history or [],
     }
 
     try:
@@ -1037,6 +1048,8 @@ def make_round_conclusion(
     accepted_conclusions=None,
     revision_focus=None,
     location_update=None,
+    physical_evidence=None,
+    forensic_analysis="",
 ):
     """Run the detective discussion and produce the mandatory round report."""
     prompt = create_round_conclusion_prompt(
@@ -1067,6 +1080,8 @@ def make_round_conclusion(
         "ruled_out": [],
         "conclusion_prompt": prompt,
         "location_update": location_update or "",
+        "physical_evidence": format_discovered_evidence(physical_evidence or []),
+        "forensic_analysis": forensic_analysis or "No separate forensic analysis has been prepared this cycle.",
     }
 
     response = team.analyze_case(team_prompt)
@@ -1446,6 +1461,60 @@ def get_round_confirmation(round_conclusions):
         )
 
 
+def select_search_location(
+    field_investigator,
+    available_locations,
+    cycle_number,
+    history_text,
+    discovered_text,
+):
+    """Ask Detective 2 to choose exactly one currently available location."""
+    options = [
+        {"id": item["id"], "name": item["name"], "description": item["description"]}
+        for item in available_locations
+    ]
+    prompt = f"""
+You are Detective 2, the field investigator.
+Investigation cycle: {cycle_number}
+
+Investigation history:
+{history_text}
+
+Evidence already discovered:
+{discovered_text}
+
+Choose ONE location to physically search this cycle from the exact list below.
+Select the location most likely to clarify an unresolved question or test a
+specific lead. Prefer a location that has not already been searched if one is
+available. Do not invent other locations. Do not claim that evidence exists.
+
+Accessible location options:
+{json.dumps(options, ensure_ascii=False, indent=2)}
+
+Return only valid JSON in this format:
+{{"location_id": "one_exact_id_from_the_list", "reason": "brief reason"}}
+"""
+    try:
+        response = field_investigator.send_message(prompt)
+        data = extract_json(response)
+    except (ValueError, TypeError):
+        data = {}
+
+    location_id = data.get("location_id") if isinstance(data, dict) else None
+    valid_ids = {item["id"] for item in available_locations}
+    if location_id not in valid_ids:
+        # Reject an invented, malformed or inaccessible choice; use the first
+        # valid option rather than allowing a model formatting error to stop play.
+        location_id = available_locations[0]["id"]
+        reason = (
+            "The detective did not return a valid accessible location; "
+            "the first available location was selected safely."
+        )
+    else:
+        reason = str(data.get("reason", "No reason supplied."))[:500]
+    return location_id, reason
+
+
 # ==========================================
 # MAIN GAME LOOP
 # ==========================================
@@ -1484,6 +1553,8 @@ def _run_game(model, team_type):
 
     asked_questions = {name: [] for name in suspect_names}
     investigation_history = []
+    physical_evidence = []
+    search_history = []
     cycle_number = 1
     round_number = 1
 
@@ -1508,6 +1579,9 @@ def _run_game(model, team_type):
             cycle_number,
             round_number,
             team.discussion_history,
+            physical_evidence,
+            search_history,
+            team.forensic_history,
         )
         try:
             existing = json.loads(session_log_path.read_text(encoding="utf-8"))
@@ -1571,7 +1645,8 @@ def _run_game(model, team_type):
             for key, value in accepted_conclusions.items():
                 print(f"- {ROUND_CONCLUSION_SECTIONS[key]}: {value}")
 
-        # Every detective receives one questioning turn per cycle.
+        # Detective 1 handles suspect questioning. In three-agent mode,
+        # Detectives 2 and 3 have dedicated field/forensic responsibilities.
         for questioner_name, questioner in team.questioning_agents:
             print("\n" + "-" * 50)
             print(f"QUESTIONING ROUND {round_number}")
@@ -1625,6 +1700,84 @@ def _run_game(model, team_type):
 
             round_number += 1
 
+        forensic_analysis = ""
+        if team.field_investigator is not None:
+            print("\n" + "=" * 50)
+            print("DETECTIVE 2 — PHYSICAL LOCATION INVESTIGATION")
+            print("=" * 50)
+
+            accessible_locations = get_accessible_search_locations(
+                include_exterior=cycle_number >= EXTERIOR_UNLOCK_CYCLE,
+                searched_locations=[item["location_id"] for item in search_history],
+            )
+            history_text = InvestigationMemory(investigation_history).build_context(
+                query=(
+                    "Select a location using unresolved testimony, physical clues, "
+                    "timeline and contradictions."
+                ),
+            )
+            discovered_text = format_discovered_evidence(physical_evidence)
+            selected_location, selection_reason = select_search_location(
+                team.field_investigator,
+                accessible_locations,
+                cycle_number,
+                history_text,
+                discovered_text,
+            )
+            location_record = next(
+                item for item in accessible_locations if item["id"] == selected_location
+            )
+            print(f"\nSelected location: {location_record['name']}")
+            print(f"Reason: {selection_reason}")
+
+            new_findings = discover_location_evidence(
+                selected_location,
+                discovered_evidence=[item["id"] for item in physical_evidence],
+            )
+            search_history.append({
+                "cycle": cycle_number,
+                "location_id": selected_location,
+                "location_name": location_record["name"],
+                "reason": selection_reason,
+                "discoveries": [item["id"] for item in new_findings],
+            })
+
+            if new_findings:
+                print("\nPhysical evidence discovered:")
+                for finding in new_findings:
+                    print(f"- {finding['finding']}")
+                physical_evidence.extend(new_findings)
+            else:
+                print("\nNo new registered physical evidence was found at this location.")
+            save_progress()
+
+            print("\n" + "=" * 50)
+            print("DETECTIVE 3 — FORENSIC ANALYSIS")
+            print("=" * 50)
+            forensic_history_text = InvestigationMemory(
+                investigation_history
+            ).build_context(
+                query=(
+                    "Analyze the murder timeline, witness contradictions and "
+                    "the newly discovered physical evidence."
+                ),
+            )
+            search_outcome = (
+                "; ".join(item["finding"] for item in new_findings)
+                if new_findings
+                else "No new registered physical evidence was found."
+            )
+            forensic_history_text += (
+                f"\n\nPhysical search this cycle: {location_record['name']}. "
+                f"Search result: {search_outcome}"
+            )
+            forensic_analysis = team.analyze_findings(
+                forensic_history_text,
+                format_discovered_evidence(physical_evidence),
+                cycle_number,
+            )
+            save_progress()
+
         print("\n" + "=" * 50)
         print("THE DETECTIVES ARE DISCUSSING THE EVIDENCE")
         print("=" * 50)
@@ -1637,6 +1790,8 @@ def _run_game(model, team_type):
             accepted_conclusions,
             revision_focus,
             location_context,
+            physical_evidence=physical_evidence,
+            forensic_analysis=forensic_analysis,
         )
 
         round_conclusions = round_report["conclusions"]
