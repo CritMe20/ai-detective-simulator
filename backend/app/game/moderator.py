@@ -103,7 +103,8 @@ def display_scoring_rubric():
     print("-2  Additional penalty for repeating a previously rejected wrong "
           "accusation.")
     print("\nROUND DECISIONS")
-    print(\n        "yes          Accept all as at least partially correct; assess each as "
+    print(
+        "yes          Accept all as at least partially correct; assess each as "
         "partial or complete."
     )
     print("no           Reject every conclusion in this round.")
