@@ -1361,14 +1361,14 @@ IMPORTANT:
   explanatory and are assessed separately.
 
 Return ONLY valid JSON:
-{
+{{
   "culprit": "One exact suspect name",
   "culprit_motive": "Explanation",
   "accomplices": ["Exact suspect name"],
   "accomplice_motives": "Explanation of each accomplice's motive and actions",
   "evidence": "Evidence and reasoning",
   "events": "Chronological reconstruction"
-}
+}}
 """
 
 
