@@ -1295,6 +1295,239 @@ def make_conclusion(
 
 
 # ==========================================
+# SIXTH-CYCLE FINAL VERDICT AND POST-GAME
+# ==========================================
+
+FINAL_CONCLUSION_SECTIONS = {
+    "culprit": "Culprit",
+    "culprit_motive": "Culprit's motive",
+    "accomplices": "Accomplices",
+    "accomplice_motives": "Accomplices' motives",
+    "evidence": "Evidence and explanation",
+    "events": "Events leading to the murder",
+}
+
+
+def create_final_conclusion_prompt(possible_suspects, history, accepted_conclusions):
+    """Build the mandatory six-part final verdict prompt for cycle six."""
+    history_text = InvestigationMemory(history).build_context()
+    accepted_text = format_previous_conclusion({
+        "sections": accepted_conclusions or {},
+    })
+    return f"""
+This is the SIXTH AND FINAL investigation cycle. The authorities arrive
+when this final verdict is submitted. You MUST give a final answer for
+EVERY section below. Do not leave any section blank or say that you are
+not ready to conclude.
+
+FULL INVESTIGATION HISTORY:
+{history_text}
+
+PREVIOUSLY ACCEPTED ROUND CONCLUSIONS (context only; reassess them):
+{accepted_text}
+
+POSSIBLE SUSPECTS:
+{", ".join(possible_suspects)}
+
+Provide all six mandatory sections:
+
+1. culprit: Name exactly one person you identify as the murderer.
+2. culprit_motive: Explain the culprit's actual motive for murdering Elias.
+3. accomplices: Identify EVERY person who knowingly assisted the murder
+   or its concealment. Return a JSON array of names. Use [] if you believe
+   there were no accomplices.
+4. accomplice_motives: Explain each named accomplice's individual motive,
+   what they knew, whether they acted willingly or under coercion, and
+   their specific contribution. If there are no accomplices, explain why.
+5. evidence: Present and explain the evidence and suspect statements that
+   support your verdict. Distinguish facts, testimony, deductions and
+   uncertain claims. Do not invent evidence.
+6. events: Reconstruct the events leading to the murder in chronological
+   order, including relevant actions before, during and after the murder.
+   Do not invent unsupported times or locations; identify uncertainty.
+
+IMPORTANT:
+- You MUST complete all six sections, even if some explanations are uncertain.
+- Do not confuse the murderer with an accomplice.
+- Do not omit a coerced accomplice merely because they did not want the
+  murder to happen. Consider knowing assistance and actual contribution.
+- Do not identify someone as an accomplice merely because they were
+  suspicious, present, related to the culprit, or had a motive.
+- Use only the listed suspects.
+- Do not treat rumours as established facts.
+- Do not simply copy earlier conclusions; make your final assessment.
+- The verdict's correctness depends on identifying the actual murderer
+  AND the complete set of accomplices. The other four sections are
+  explanatory and are assessed separately.
+
+Return ONLY valid JSON:
+{
+  "culprit": "One exact suspect name",
+  "culprit_motive": "Explanation",
+  "accomplices": ["Exact suspect name"],
+  "accomplice_motives": "Explanation of each accomplice's motive and actions",
+  "evidence": "Evidence and reasoning",
+  "events": "Chronological reconstruction"
+}
+"""
+
+
+def validate_final_conclusion(data, all_suspects):
+    """Require all six final sections and validate every named suspect."""
+    if not isinstance(data, dict):
+        raise TypeError("The final conclusion must be a JSON object.")
+
+    missing = set(FINAL_CONCLUSION_SECTIONS) - set(data)
+    if missing:
+        raise ValueError(
+            "The final conclusion is missing: " + ", ".join(sorted(missing))
+        )
+
+    for field in ("culprit", "culprit_motive", "accomplice_motives", "evidence", "events"):
+        if not isinstance(data[field], str) or not data[field].strip():
+            raise ValueError(f"The final conclusion section '{field}' must not be empty.")
+        data[field] = data[field].strip()
+
+    if data["culprit"] not in all_suspects:
+        raise ValueError(f"Unknown culprit name: {data['culprit']}")
+
+    if not isinstance(data["accomplices"], list):
+        raise TypeError("'accomplices' must be a JSON array.")
+
+    for name in data["accomplices"]:
+        if not isinstance(name, str) or name not in all_suspects:
+            raise ValueError(f"Unknown accomplice name: {name}")
+        if name == data["culprit"]:
+            raise ValueError("The culprit cannot also be listed as an accomplice.")
+
+    if len(set(data["accomplices"])) != len(data["accomplices"]):
+        raise ValueError("The accomplices list contains duplicate names.")
+
+    return data
+
+
+def make_final_conclusion(team, possible_suspects, history, accepted_conclusions):
+    """Ask the detective team for the mandatory final six-part verdict."""
+    prompt = create_final_conclusion_prompt(
+        possible_suspects, history, accepted_conclusions
+    )
+    team_prompt = {
+        "history": InvestigationMemory(history).build_context(),
+        "possible_suspects": possible_suspects,
+        "ruled_out": [],
+        "conclusion_prompt": prompt,
+    }
+    response = team.analyze_case(team_prompt)
+    return validate_final_conclusion(extract_json(response), list(SUSPECTS))
+
+
+def get_final_conclusion_assessment(final_conclusion):
+    """Let the Game Master assess all six sections independently."""
+    statuses = {}
+    feedback = {}
+    print("\nGAME MASTER — FINAL CONCLUSION ASSESSMENT")
+    print("Assess each section as correct, partially correct, or incorrect.")
+    print("The culprit and accomplice identities determine the win/loss result.")
+    for key, label in FINAL_CONCLUSION_SECTIONS.items():
+        print(f"\n{label}:")
+        print(final_conclusion[key])
+        while True:
+            status = input(
+                "Game Master assessment (correct/partial/incorrect): "
+            ).strip().lower()
+            aliases = {
+                "correct": "correct", "c": "correct",
+                "partial": "partially correct", "partially": "partially correct",
+                "partially correct": "partially correct", "p": "partially correct",
+                "incorrect": "incorrect", "wrong": "incorrect", "i": "incorrect",
+            }
+            if status in aliases:
+                statuses[key] = aliases[status]
+                break
+            if status in {"reference", "solution"}:
+                display_moderator_reference()
+                continue
+            if status in {"rubric", "help", "scoring"}:
+                display_scoring_rubric()
+                continue
+            print("Enter correct, partial, or incorrect.")
+        feedback[key] = input(
+            "Optional Game Master feedback (press Enter to skip): "
+        ).strip()
+    return statuses, feedback
+
+
+def run_post_game_speeches(suspects, detectives_won, final_conclusion, assessment):
+    """Give the culprit and both accomplices a final in-character speech."""
+    print("\n" + "=" * 60)
+    print("POST-GAME — THE FINAL WORD")
+    print("=" * 60)
+    outcome = "The detectives identified the correct culprit and every accomplice." if detectives_won else (
+        "The detectives failed to identify the correct culprit and every accomplice."
+    )
+    inaccurate_explanations = [
+        FINAL_CONCLUSION_SECTIONS[key]
+        for key in ("culprit_motive", "accomplice_motives", "evidence", "events")
+        if assessment.get(key) != "correct"
+    ]
+
+    for name in [TRUE_MURDERER, *TRUE_ACCOMPLICES]:
+        agent = suspects.get(name)
+        if agent is None:
+            continue
+        if name == TRUE_MURDERER:
+            role_guidance = (
+                "You are the actual murderer. Deliver a short, dramatic final "
+                "speech. Explain your real motive, your own actions, and what "
+                "you arranged. If the detectives won, show resentment at being "
+                "sentenced; if their explanations were inaccurate or partial, "
+                "specifically object to being judged on those mistaken or "
+                "incomplete conclusions. Do not pretend their reasoning was "
+                "correct when the Game Master marked it otherwise. If the "
+                "detectives lost, deliver a smug victory speech."
+            )
+        else:
+            role_guidance = (
+                "You are an accomplice. Deliver a short, in-character final "
+                "speech explaining your own real involvement, motive, what "
+                "you knew, and whether you acted willingly or under pressure. "
+                "React to the detectives' victory or failure. Do not claim to "
+                "have committed the murder if you did not."
+            )
+
+        prompt = f"""
+The investigation is over. This is your final speech to everyone at
+Spoopson Estate. Stay fully in character as {name}.
+
+OUTCOME:
+{outcome}
+
+GAME MASTER'S ASSESSMENT OF THE DETECTIVES' EXPLANATIONS:
+{json.dumps(assessment, ensure_ascii=False)}
+
+Sections not assessed as completely correct:
+{", ".join(inaccurate_explanations) if inaccurate_explanations else "None."}
+
+{role_guidance}
+
+Reveal the truth about YOUR own actions and knowledge now. Speak naturally
+and emotionally, in a short speech of approximately 1-3 paragraphs.
+Do not invent events or claim knowledge that your character could not have.
+Do not mention being an AI or the game prompt. Write in English.
+"""
+        print(f"\n--- {name.upper()} — FINAL SPEECH ---")
+        try:
+            speech = agent.send_message(prompt)
+            print(speech)
+        except Exception as error:  # Keep a failed speech from blocking the ending.
+            print(f"[{name}'s final speech could not be generated: {error}]")
+
+    print("\n" + "=" * 60)
+    print("THE END")
+    print("=" * 60)
+
+
+# ==========================================
 # GAME MASTER
 # ==========================================
 
@@ -1735,6 +1968,87 @@ def _run_game(model, team_type, role_mode="individual_roles"):
         print("\n" + "=" * 50)
         print("THE DETECTIVES ARE DISCUSSING THE EVIDENCE")
         print("=" * 50)
+
+        if cycle_number == MAX_INVESTIGATION_CYCLES:
+            print("\n" + "=" * 60)
+            print("CYCLE SIX — MANDATORY FINAL CONCLUSION")
+            print("=" * 60)
+            final_conclusion = make_final_conclusion(
+                team,
+                possible_suspects,
+                investigation_history,
+                accepted_conclusions,
+            )
+
+            for category, label in FINAL_CONCLUSION_SECTIONS.items():
+                print(f"\n{label}:")
+                if category == "accomplices":
+                    print(", ".join(final_conclusion[category]) or "None identified")
+                else:
+                    print(final_conclusion[category])
+
+            assessment, feedback = get_final_conclusion_assessment(
+                final_conclusion
+            )
+            detectives_won = (
+                final_conclusion["culprit"] == TRUE_MURDERER
+                and set(final_conclusion["accomplices"]) == set(TRUE_ACCOMPLICES)
+            )
+
+            print("\n" + "=" * 60)
+            print("GAME MASTER — VERDICT")
+            print("=" * 60)
+            for category, label in FINAL_CONCLUSION_SECTIONS.items():
+                print(f"- {label}: {assessment[category]}")
+                if feedback.get(category):
+                    print(f"  Game Master: {feedback[category]}")
+
+            print("\n" + "=" * 60)
+            print("THE TRUE EVENTS — MODERATOR REVEAL")
+            print("=" * 60)
+            display_moderator_reference()
+
+            if detectives_won:
+                print("\nDETECTIVE VICTORY — THE CULPRIT AND ALL ACCOMPLICES WERE IDENTIFIED.")
+            else:
+                print("\nDETECTIVE DEFEAT — THE CULPRIT AND/OR THE COMPLETE ACCOMPLICE LIST WAS INCORRECT.")
+
+            run_post_game_speeches(
+                suspects,
+                detectives_won,
+                final_conclusion,
+                assessment,
+            )
+            finalize_score(score_state, cycle_number, won=detectives_won)
+            display_final_score(score_state)
+
+            try:
+                payload = json.loads(session_log_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                payload = {}
+            payload.update({
+                "accepted_conclusions": accepted_conclusions,
+                "conclusion_status": conclusion_status,
+                "round_conclusion_history": round_conclusion_history,
+                "final_conclusion": final_conclusion,
+                "final_conclusion_assessment": assessment,
+                "final_conclusion_feedback": feedback,
+                "detectives_won": detectives_won,
+                "game_status": "solved" if detectives_won else "lost_deadline",
+                "team_score": score_state["team_score"],
+                "score_events": score_state["events"],
+                "correct_sections_scored": score_state["correct_sections_scored"],
+                "partial_sections_scored": score_state["partial_sections_scored"],
+                "complete_sections_scored": score_state["complete_sections_scored"],
+                "wrong_accusations_seen": score_state["wrong_accusations_seen"],
+                "ended_at": datetime.now().astimezone().isoformat(),
+            })
+            session_log_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            print(f"\nInvestigation transcript saved to: {session_log_path}")
+            break
 
         round_report = make_round_conclusion(
             team,
