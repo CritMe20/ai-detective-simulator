@@ -23,6 +23,11 @@ from backend.app.agents.detective_teams import (
     create_detective_team,
     format_location_layout,
 )
+from backend.app.agents.semantic_memory import (
+    QUESTION_SIMILARITY_THRESHOLD,
+    rank_by_semantic_similarity,
+    semantic_similarity,
+)
 from backend.app.agents.suspects import create_suspects
 from backend.app.cases.case_chars_dice import (
     CASE_TITLE,
@@ -335,7 +340,12 @@ def normalize_question(question):
 
 
 def is_repeated_question(question, previous_questions):
-    """Check whether a question is too similar to an earlier question."""
+    """Detect exact, lexical, or meaning-level repeats of earlier questions.
+
+    Sentence Transformers catches paraphrases with different wording. The
+    existing SequenceMatcher check remains as a lightweight fallback and as
+    protection against near-identical wording.
+    """
     normalized = normalize_question(question)
 
     for previous in previous_questions:
@@ -344,13 +354,19 @@ def is_repeated_question(question, previous_questions):
         if normalized == previous_normalized:
             return True
 
-        similarity = SequenceMatcher(
+        lexical_similarity = SequenceMatcher(
             None,
             normalized,
             previous_normalized
         ).ratio()
+        if lexical_similarity >= 0.85:
+            return True
 
-        if similarity >= 0.85:
+        semantic_score = semantic_similarity(question, previous)
+        if (
+            semantic_score is not None
+            and semantic_score >= QUESTION_SIMILARITY_THRESHOLD
+        ):
             return True
 
     return False
@@ -527,8 +543,8 @@ class InvestigationMemory:
             return value
         return value[:limit].rsplit(" ", 1)[0] + "..."
 
-    def _select_entries(self, entries):
-        """Select recent entries and the highest-value older clues."""
+    def _select_entries(self, entries, query=None):
+        """Select recent entries and older clues relevant to the current task."""
         chosen = entries[-self.recent_per_suspect:]
         chosen_indices = {index for index, _ in chosen}
 
@@ -547,15 +563,40 @@ class InvestigationMemory:
             if score:
                 scored.append((score, index, item))
 
+        # Keyword scoring remains useful even when the embedding model is
+        # unavailable. Semantic retrieval adds older, meaning-relevant clues.
         scored.sort(key=lambda row: (row[0], row[1]), reverse=True)
+        selected_indices = set(chosen_indices)
         for _, index, item in scored[:self.key_events_per_suspect]:
-            chosen.append((index, item))
+            if index not in selected_indices:
+                chosen.append((index, item))
+                selected_indices.add(index)
+
+        if query and older_entries:
+            semantic_texts = [
+                str(item.get("question", "")) + " "
+                + str(item.get("answer", ""))
+                for _, item in older_entries
+            ]
+            semantic_matches = rank_by_semantic_similarity(
+                query,
+                semantic_texts,
+                top_k=self.key_events_per_suspect,
+            )
+            for relative_index, similarity in semantic_matches:
+                # Avoid filling the prompt with weakly related records.
+                if similarity < 0.30:
+                    continue
+                original_index, item = older_entries[relative_index]
+                if original_index not in selected_indices:
+                    chosen.append((original_index, item))
+                    selected_indices.add(original_index)
 
         chosen.sort(key=lambda row: row[0])
         return chosen
 
-    def build_context(self):
-        """Build a compact, recency-and-relevance-focused context string."""
+    def build_context(self, query=None):
+        """Build compact memory, optionally retrieving older semantic matches."""
         if not self.history:
             return "No answers have been collected yet."
 
@@ -564,7 +605,7 @@ class InvestigationMemory:
             grouped.setdefault(item["suspect"], []).append((index, item))
 
         selected = {
-            suspect_name: self._select_entries(entries)
+            suspect_name: self._select_entries(entries, query=query)
             for suspect_name, entries in grouped.items()
         }
 
@@ -659,9 +700,17 @@ def generate_questions(
         else:
             previous_text += "No previous questions.\n"
 
-    history_text = InvestigationMemory(history).build_context()
     previous_conclusion_text = format_previous_conclusion(
         previous_conclusion
+    )
+    memory_query = " ".join([
+        "Investigate unresolved murder clues, witness contradictions, "  # noqa: ISC004
+        "timeline, motive, alibis, culprit and accomplice evidence.",
+        " ".join(revision_focus or []),
+        previous_conclusion_text,
+    ])
+    history_text = InvestigationMemory(history).build_context(
+        query=memory_query
     )
 
     if revision_focus:
@@ -844,7 +893,14 @@ def create_round_conclusion_prompt(
 ):
     """Require the detectives to present at least two provisional theories."""
     accepted_conclusions = accepted_conclusions or {}
-    history_text = InvestigationMemory(history).build_context()
+    memory_query = (
+        "Evaluate evidence for the murderer, motive, crime timeline, "
+        "physical evidence, accomplices, contradictions and unresolved clues. "
+        + " ".join(revision_focus or [])
+    )
+    history_text = InvestigationMemory(history).build_context(
+        query=memory_query
+    )
     accepted_text = format_previous_conclusion(
         {"sections": accepted_conclusions}
     )
@@ -993,7 +1049,13 @@ def make_round_conclusion(
         )
 
     team_prompt = {
-        "history": InvestigationMemory(history).build_context(),
+        "history": InvestigationMemory(history).build_context(
+            query=(
+                "Review witness statements, identify contradictions, "
+                "trace the murder timeline, and distinguish confirmed facts "
+                "from hypotheses."
+            )
+        ),
         "possible_suspects": possible_suspects,
         "ruled_out": [],
         "conclusion_prompt": prompt,
@@ -1027,7 +1089,12 @@ def create_conclusion_prompt(
     previous_conclusion=None
 ):
     """Create the prompt used for the team's complete final conclusion."""
-    history_text = InvestigationMemory(history).build_context()
+    history_text = InvestigationMemory(history).build_context(
+        query=(
+            "Reconstruct the murder using relevant testimony, physical "
+            "evidence, timeline, motive, culprit and accomplice clues."
+        )
+    )
     previous_conclusion_text = format_previous_conclusion(
         previous_conclusion
     )
@@ -1248,7 +1315,12 @@ def make_conclusion(
     )
 
     team_prompt = {
-        "history": InvestigationMemory(history).build_context(),
+        "history": InvestigationMemory(history).build_context(
+            query=(
+                "Reconstruct the crime and assess the culprit, motive, "
+                "evidence, timeline and accomplices."
+            )
+        ),
         "possible_suspects": possible_suspects,
         "ruled_out": [],
         "conclusion_prompt": conclusion_prompt,
