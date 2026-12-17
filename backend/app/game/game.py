@@ -36,6 +36,10 @@ from backend.app.cases.case_chars_dice import (
     TRUE_ACCOMPLICES,
     TRUE_MURDERER,
 )
+from backend.app.game.moderator import (
+    display_moderator_reference,
+    display_scoring_rubric,
+)
 
 # ==========================================
 # INVESTIGATION LIMIT AND TEAM SCORING
@@ -73,8 +77,8 @@ def add_score(score_state, points, reason, cycle_number):
 
 
 def _contains_bare_nonanswer(text):
-    """Detect a bare refusal/uncertainty instead of a reasoned conclusion."""
-    normalized = " ".join(text.lower().split())
+    """Detect a bare non-answer without penalizing reasoned uncertainty."""
+    normalized = re.sub(r"[.!?\s]+$", "", " ".join(text.lower().split()))
     phrases = (
         "i don't know",
         "i do not know",
@@ -91,7 +95,10 @@ def _contains_bare_nonanswer(text):
         "no clear culprit",
         "the culprit is unknown",
     )
-    return any(phrase in normalized for phrase in phrases)
+    # Match only when the whole response is effectively a refusal. A longer
+    # explanation such as "insufficient evidence yet because ..." is a
+    # reasoned statement and should not receive the non-answer penalty.
+    return normalized in phrases
 
 
 def _wrong_accusation_names(text, category):
@@ -1387,15 +1394,17 @@ def parse_revision_request(answer, displayed_categories):
 
 
 def get_round_confirmation(round_conclusions):
-    """Pause after every round and ask the Game Master to evaluate it."""
+    """Pause after every round and provide moderator-only reference commands."""
     categories = list(round_conclusions)
     print("\nHow accurate are these round conclusions?")
     print("Enter 'yes' if all conclusions in this round are accurate.")
     print("Enter 'no' if all conclusions in this round are incorrect.")
     print(
         "Enter 'revise: 1, 2' or 'revise: motive, events' "
-        "to request specific revisions."
+        "to accept the other sections and request revisions to selected ones."
     )
+    print("Enter 'reference' to display the moderator-only case solution and evidence.")
+    print("Enter 'rubric' to display the scoring and fairness guide.")
     print("Enter 'quit' or 'quit game' to end the simulation.")
 
     while True:
@@ -1410,6 +1419,14 @@ def get_round_confirmation(round_conclusions):
         if answer in {"quit", "quit game", "exit"}:
             return "quit", []
 
+        if answer in {"reference", "case reference", "solution"}:
+            display_moderator_reference()
+            continue
+
+        if answer in {"rubric", "scoring", "help"}:
+            display_scoring_rubric()
+            continue
+
         if answer.startswith("revise:"):
             requested = parse_revision_request(answer, categories)
             if requested:
@@ -1423,7 +1440,10 @@ def get_round_confirmation(round_conclusions):
             )
             continue
 
-        print("Please answer yes, no, revise: sections, or quit game.")
+        print(
+            "Please answer yes, no, revise: sections, reference, rubric, "
+            "or quit game."
+        )
 
 
 # ==========================================
