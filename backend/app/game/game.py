@@ -1886,11 +1886,14 @@ def _run_game(model, team_type, role_mode="individual_roles"):
                 payload = {}
             payload.update({
                 "accepted_conclusions": accepted_conclusions,
+                "conclusion_status": conclusion_status,
                 "round_conclusion_history": round_conclusion_history,
                 "game_status": "lost_deadline",
                 "team_score": score_state["team_score"],
                 "score_events": score_state["events"],
                 "correct_sections_scored": score_state["correct_sections_scored"],
+                "partial_sections_scored": score_state["partial_sections_scored"],
+                "complete_sections_scored": score_state["complete_sections_scored"],
                 "wrong_accusations_seen": score_state["wrong_accusations_seen"],
                 "ended_at": datetime.now().astimezone().isoformat(),
             })
