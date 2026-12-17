@@ -94,7 +94,8 @@ def display_scoring_rubric():
     print("- A good unresolved question is investigative progress, not a failure.")
 
     print("\nCURRENT AUTOMATIC POINT RULES")
-    print("+1  Each newly accepted conclusion category (once per category).")
+    print("+1  Each conclusion category accepted as at least partially correct (once per category).")
+    print("+1  Additional point the first time a category is marked completely solved.")
     print("+1  Each correctly identified accomplice (once per accomplice).")
     print("-1  A bare non-answer instead of a reasoned conclusion.")
     print("-1  An incorrect conclusion when the entire round is rejected.")
@@ -102,10 +103,21 @@ def display_scoring_rubric():
     print("-2  Additional penalty for repeating a previously rejected wrong "
           "accusation.")
     print("\nROUND DECISIONS")
-    print("yes          Accept every conclusion in this round.")
+    print(
+        "yes          Accept all as at least partially correct; assess each as "
+        "partial or complete."
+    )
     print("no           Reject every conclusion in this round.")
-    print("revise: 1, 2 Accept all except the listed conclusion(s), which must "
-          "be investigated again.")
-    print("\nUse 'revise' for mixed rounds. Avoid 'no' if some conclusions are "
+    print("revise: 1, 2 Accept unselected conclusions as at least partially correct; "
+          "assess each as partial or complete. Reopen the selected sections.")
+    print("\nAfter yes or revise, classify every accepted section as complete or partial.")
+    print("Partially solved sections earn points but remain open for further investigation.")
+    print("The first five-cycle progress sections are provisional; cycle six always requires a final verdict.")
+    print("FINAL VERDICT WIN CONDITION:")
+    print("- Detectives win only if they name the actual murderer AND the complete, exact accomplice list.")
+    print("- Motive, accomplice motives, evidence, and event reconstruction are assessed separately.")
+    print("- Errors in those explanations do not change a correct culprit/accomplice verdict into a loss.")
+    print("- In cycle six, assess all six final sections as correct, partially correct, or incorrect.")
+    print("Use 'revise' for mixed rounds. Avoid 'no' if some conclusions are "
           "accurate and others merely incomplete.")
     print("=" * 72)
