@@ -617,9 +617,11 @@ def format_previous_conclusion(conclusion):
         sections = conclusion["sections"]
         if not sections:
             return "There are no previously accepted conclusions."
+        statuses = conclusion.get("statuses", {})
         return "\n".join(
-            f"- {label}: {value}"
-            for label, value in sections.items()
+            f"- {ROUND_CONCLUSION_SECTIONS.get(category, category)} "
+            f"[{statuses.get(category, 'accepted; status not specified')}]: {value}"
+            for category, value in sections.items()
         )
 
     # Backwards compatibility with older complete-conclusion records.
@@ -854,13 +856,16 @@ def create_round_conclusion_prompt(
     cycle_number,
     accepted_conclusions=None,
     revision_focus=None,
+    conclusion_status=None,
 ):
     """Require the detectives to present at least two provisional theories."""
     accepted_conclusions = accepted_conclusions or {}
+    conclusion_status = conclusion_status or {}
     history_text = InvestigationMemory(history).build_context()
-    accepted_text = format_previous_conclusion(
-        {"sections": accepted_conclusions}
-    )
+    accepted_text = format_previous_conclusion({
+        "sections": accepted_conclusions,
+        "statuses": conclusion_status,
+    })
 
     revision_text = (
         ", ".join(revision_focus)
@@ -904,16 +909,21 @@ Rules:
 - Do not invent evidence, statements, motives, times or events.
 - Clearly distinguish facts, deductions, and speculation.
 - Do not present an unsupported guess as a fact.
-- This is a performance-assessed investigation. Each newly accepted,
-  correct conclusion category earns the shared detective team +1 point.
+- This is a performance-assessed investigation. Each newly accepted
+  conclusion category earns +1 point for being at least partially correct.
+  The first time a category is marked completely solved, it earns +1
+  additional point. Neither reward can be earned repeatedly.
 - A bare "I don't know" / "insufficient evidence" non-answer loses 1 point.
 - An incorrect conclusion loses 1 point. Accusing the wrong suspect loses
   2 points instead. Repeatedly accusing suspects merely to eliminate them
   incurs an additional 2-point penalty for each repeated wrong accusation.
 - Never guess a suspect merely to eliminate them from consideration.
   Guesses do not remove anyone from the possible-suspect list.
-- Previously accepted conclusions must be preserved. Do not contradict
-  or revise them unless the Game Master explicitly requested that category.
+- Previously accepted conclusions marked COMPLETE should be preserved.
+- Previously accepted conclusions marked PARTIAL remain provisional and
+  should be investigated further, especially when listed in the revision focus.
+- Do not silently change a conclusion marked complete unless the Game Master
+  explicitly requests revision.
 - If the Game Master requested revisions, focus your new investigation
   and theories on those categories.
 - You may repeat a previously accepted conclusion for context, but do
@@ -989,6 +999,7 @@ def make_round_conclusion(
     location_update=None,
     physical_evidence=None,
     forensic_analysis="",
+    conclusion_status=None,
 ):
     """Run the detective discussion and produce the mandatory round report."""
     prompt = create_round_conclusion_prompt(
@@ -997,6 +1008,7 @@ def make_round_conclusion(
         cycle_number,
         accepted_conclusions,
         revision_focus,
+        conclusion_status,
     )
 
     if location_update:
@@ -1582,7 +1594,11 @@ def _run_game(model, team_type, role_mode="individual_roles"):
         if accepted_conclusions:
             print("\nPreviously accepted conclusions:")
             for key, value in accepted_conclusions.items():
-                print(f"- {ROUND_CONCLUSION_SECTIONS[key]}: {value}")
+                status = conclusion_status.get(key, "unknown")
+                print(
+                    f"- {ROUND_CONCLUSION_SECTIONS[key]} "
+                    f"[{status}]: {value}"
+                )
 
         # Detective 1 handles suspect questioning. In three-agent mode,
         # Detectives 2 and 3 have dedicated field/forensic responsibilities.
@@ -1601,7 +1617,10 @@ def _run_game(model, team_type, role_mode="individual_roles"):
                 round_number,
                 cycle_number,
                 revision_focus,
-                {"sections": accepted_conclusions},
+                {
+                    "sections": accepted_conclusions,
+                    "statuses": conclusion_status,
+                },
                 location_context,
             )
 
@@ -1719,6 +1738,7 @@ def _run_game(model, team_type, role_mode="individual_roles"):
             location_context,
             physical_evidence=physical_evidence,
             forensic_analysis=forensic_analysis,
+            conclusion_status=conclusion_status,
         )
 
         round_conclusions = round_report["conclusions"]
