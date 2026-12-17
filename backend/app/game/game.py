@@ -23,6 +23,7 @@ from backend.app.agents.detective_teams import (
     create_detective_team,
     format_location_layout,
 )
+from backend.app.agents.detectives import SimulationAPIError
 from backend.app.agents.suspects import create_suspects
 from backend.app.cases.case_chars_dice import (
     CASE_TITLE,
@@ -1442,6 +1443,13 @@ Return only valid JSON in this format:
     try:
         response = field_investigator.send_message(prompt)
         data = extract_json(response)
+    except SimulationAPIError as error:
+        print(
+            "\n[Warning] Detective 2 could not get a response from Gemini. "
+            "The game will use the first accessible location instead."
+        )
+        print(f"[AI request details] {error}")
+        data = {}
     except (ValueError, TypeError):
         data = {}
 
@@ -1452,8 +1460,8 @@ Return only valid JSON in this format:
         # valid option rather than allowing a model formatting error to stop play.
         location_id = available_locations[0]["id"]
         reason = (
-            "The detective did not return a valid accessible location; "
-            "the first available location was selected safely."
+            "The AI did not provide a valid accessible location; "
+            "the game selected the first available location."
         )
     else:
         reason = str(data.get("reason", "No reason supplied."))[:500]
