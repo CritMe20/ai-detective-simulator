@@ -1326,56 +1326,63 @@ def parse_revision_request(answer, displayed_categories):
 
 
 def get_round_confirmation(round_conclusions):
-    """Pause after every round and provide moderator-only reference commands."""
+    """Collect the round decision and completion status for accepted sections."""
     categories = list(round_conclusions)
     print("\nHow accurate are these round conclusions?")
-    print("Enter 'yes' if all conclusions in this round are accurate.")
+    print("Enter 'yes' if all conclusions are at least partially correct.")
     print("Enter 'no' if all conclusions in this round are incorrect.")
-    print(
-        "Enter 'revise: 1, 2' or 'revise: motive, events' "
-        "to accept the other sections and request revisions to selected ones."
-    )
-    print("Enter 'reference' to display the moderator-only case solution and evidence.")
-    print("Enter 'rubric' to display the scoring and fairness guide.")
-    print("Enter 'quit' or 'quit game' to end the simulation.")
+    print("Enter 'revise: 1, 2' to accept unselected sections and reopen selected sections.")
+    print("Enter 'reference', 'rubric', or 'quit game' for moderator controls.")
 
     while True:
         answer = input("\nGame Master: ").strip().lower()
-
         if answer in {"yes", "y", "kyllä", "k"}:
-            return "yes", []
-
+            decision, requested_revision = "yes", []
+            break
         if answer in {"no", "n", "ei", "e"}:
-            return "no", []
-
+            return "no", [], {}
         if answer in {"quit", "quit game", "exit"}:
-            return "quit", []
-
+            return "quit", [], {}
         if answer in {"reference", "case reference", "solution"}:
             display_moderator_reference()
             continue
-
         if answer in {"rubric", "scoring", "help"}:
             display_scoring_rubric()
             continue
-
         if answer.startswith("revise:"):
             requested = parse_revision_request(answer, categories)
             if requested:
-                return "revise", requested
-
-            print(
-                "Invalid revision request. Use the displayed conclusion "
-                "numbers or one or more category names: culprit, motive, "
-                "evidence and reasoning, events leading to the murder, "
-                "accomplices."
-            )
+                decision, requested_revision = "revise", requested
+                break
+            print("Invalid revision request. Use the displayed conclusion numbers or category names.")
             continue
+        print("Please answer yes, no, revise: sections, reference, rubric, or quit game.")
 
-        print(
-            "Please answer yes, no, revise: sections, reference, rubric, "
-            "or quit game."
-        )
+    accepted_categories = (
+        categories if decision == "yes"
+        else [category for category in categories if category not in requested_revision]
+    )
+    accepted_statuses = {}
+    for category in accepted_categories:
+        label = ROUND_CONCLUSION_SECTIONS[category]
+        while True:
+            status = input(
+                f"Is '{label}' completely or partially solved? (complete/partial): "
+            ).strip().lower()
+            if status in {"complete", "completed", "fully", "fully solved", "c"}:
+                accepted_statuses[category] = "complete"
+                break
+            if status in {"partial", "partially", "partially solved", "p"}:
+                accepted_statuses[category] = "partial"
+                break
+            if status in {"reference", "solution"}:
+                display_moderator_reference()
+                continue
+            if status in {"rubric", "help", "scoring"}:
+                display_scoring_rubric()
+                continue
+            print("Please enter 'complete' or 'partial'.")
+    return decision, requested_revision, accepted_statuses
 
 
 def select_search_location(
@@ -1436,7 +1443,7 @@ Return only valid JSON in this format:
 # MAIN GAME LOOP
 # ==========================================
 
-def _run_game(model, team_type):
+def _run_game(model, team_type, role_mode="individual_roles"):
     """Initialize and run the detective simulation."""
     print("\n" + "=" * 50)
     print("DETECTIVE SIMULATOR")
@@ -1464,7 +1471,7 @@ def _run_game(model, team_type):
     print("\n" + "=" * 50)
     print("\n[MODERATOR ONLY] The solution remains hidden from the detectives.")
 
-    team = create_detective_team(team_type, model)
+    team = create_detective_team(team_type, model, role_mode=role_mode)
     suspects = create_suspects(model)
     suspect_names = list(suspects.keys())
 
@@ -1483,6 +1490,7 @@ def _run_game(model, team_type):
 
     # These are accepted only after explicit Game Master confirmation.
     accepted_conclusions = {}
+    conclusion_status = {}
     revision_focus = None
     round_conclusion_history = []
     score_state = create_score_state()
@@ -1505,12 +1513,17 @@ def _run_game(model, team_type):
         except (OSError, json.JSONDecodeError):
             existing = {}
         existing["accepted_conclusions"] = accepted_conclusions
+        existing["conclusion_status"] = conclusion_status
         existing["revision_focus"] = revision_focus or []
         existing["round_conclusion_history"] = round_conclusion_history
         existing["team_score"] = score_state["team_score"]
         existing["score_events"] = score_state["events"]
         existing["correct_sections_scored"] = score_state["correct_sections_scored"]
+        existing["partial_sections_scored"] = score_state["partial_sections_scored"]
+        existing["complete_sections_scored"] = score_state["complete_sections_scored"]
         existing["wrong_accusations_seen"] = score_state["wrong_accusations_seen"]
+        existing["team_type"] = team_type
+        existing["role_mode"] = role_mode
         existing["game_status"] = "in_progress"
         try:
             session_log_path.write_text(
@@ -1716,13 +1729,14 @@ def _run_game(model, team_type):
 
         save_progress()
 
-        decision, requested_revision = get_round_confirmation(round_conclusions)
+        decision, requested_revision, accepted_statuses = get_round_confirmation(round_conclusions)
         previous_score_event_count = len(score_state["events"])
         score_round_conclusions(
             score_state,
             round_conclusions,
             decision,
             requested_revision,
+            accepted_statuses,
             cycle_number,
         )
         print(f"\n[DETECTIVE TEAM SCORE] {score_state['team_score']} points")
@@ -1732,6 +1746,7 @@ def _run_game(model, team_type):
             "unresolved_question": round_report["unresolved_question"],
             "game_master_decision": decision,
             "requested_revision": requested_revision,
+            "accepted_statuses": accepted_statuses,
             "score_changes": score_state["events"][previous_score_event_count:],
             "team_score_after_round": score_state["team_score"],
         })
@@ -1743,11 +1758,14 @@ def _run_game(model, team_type):
                 payload = {}
             payload.update({
                 "accepted_conclusions": accepted_conclusions,
+                "conclusion_status": conclusion_status,
                 "round_conclusion_history": round_conclusion_history,
                 "game_status": "quit_by_game_master",
                 "team_score": score_state["team_score"],
                 "score_events": score_state["events"],
                 "correct_sections_scored": score_state["correct_sections_scored"],
+                "partial_sections_scored": score_state["partial_sections_scored"],
+                "complete_sections_scored": score_state["complete_sections_scored"],
                 "wrong_accusations_seen": score_state["wrong_accusations_seen"],
                 "ended_at": datetime.now().astimezone().isoformat(),
             })
@@ -1762,15 +1780,23 @@ def _run_game(model, team_type):
             print(f"\nInvestigation transcript saved to: {session_log_path}")
             return
 
-        if decision == "yes":
-            accepted_conclusions.update(round_conclusions)
-            revision_focus = None
-            print("\nThe Game Master accepted all conclusions from this round.")
+        if decision in {"yes", "revise"}:
+            for category, status in accepted_statuses.items():
+                accepted_conclusions[category] = round_conclusions[category]
+                conclusion_status[category] = status
 
+        if decision == "revise":
+            for category in requested_revision:
+                accepted_conclusions.pop(category, None)
+                conclusion_status.pop(category, None)
+            print(
+                "\nThe Game Master requested revisions to: "
+                + ", ".join(ROUND_CONCLUSION_SECTIONS[item] for item in requested_revision)
+            )
+            print("All unselected conclusions have been assessed and preserved.")
+        elif decision == "yes":
+            print("\nThe Game Master assessed every conclusion in this round.")
         elif decision == "no":
-            # None of this round's new theories are accepted. Earlier
-            # Game-Master-approved sections remain valid.
-            revision_focus = list(round_conclusions)
             print("\nThe Game Master rejected all conclusions from this round.")
             print("\nThe detectives are not ready to conclude.")
             print(
@@ -1782,51 +1808,26 @@ def _run_game(model, team_type):
                 )
             )
 
-        elif decision == "revise":
-            # Preserve every unselected section from this round. The selected
-            # sections are explicitly reopened for investigation.
-            for category, value in round_conclusions.items():
-                if category not in requested_revision:
-                    accepted_conclusions[category] = value
-
-            for category in requested_revision:
-                accepted_conclusions.pop(category, None)
-
-            revision_focus = requested_revision
-            print(
-                "\nThe Game Master requested revisions to: "
-                + ", ".join(ROUND_CONCLUSION_SECTIONS[item] for item in requested_revision)
-            )
-            print("All unselected conclusions have been preserved.")
-
+        incomplete_sections = [
+            category for category in ROUND_CONCLUSION_SECTIONS
+            if conclusion_status.get(category) != "complete"
+        ]
+        revision_focus = incomplete_sections
         save_progress()
 
-        missing_sections = [
-            category for category in ROUND_CONCLUSION_SECTIONS
-            if category not in accepted_conclusions
-        ]
-
-        if not missing_sections:
+        if not incomplete_sections:
             print("\n" + "=" * 50)
             print("THE DETECTIVE TEAM'S FINAL CONCLUSION")
             print("=" * 50)
-
             for category, label in ROUND_CONCLUSION_SECTIONS.items():
                 print(f"\n{label}:")
                 print(accepted_conclusions[category])
-
             print("\n" + "=" * 50)
             print("CASE SOLVED!")
             print("=" * 50)
-            print(
-                "\nThe Game Master has accepted all five required "
-                "conclusion sections."
-            )
+            print("\nThe Game Master has marked all five required conclusion sections as completely solved.")
             print(f"\nThe real murderer was: {TRUE_MURDERER}")
-            print(
-                "\nThe authorities will be able to act on the correct "
-                "conclusion when they reach the estate."
-            )
+            print("\nThe authorities will be able to act on the correct conclusion when they reach the estate.")
             finalize_score(score_state, cycle_number, won=True)
             display_final_score(score_state)
 
@@ -1836,11 +1837,14 @@ def _run_game(model, team_type):
                 payload = {}
             payload.update({
                 "accepted_conclusions": accepted_conclusions,
+                "conclusion_status": conclusion_status,
                 "round_conclusion_history": round_conclusion_history,
                 "game_status": "solved",
                 "team_score": score_state["team_score"],
                 "score_events": score_state["events"],
                 "correct_sections_scored": score_state["correct_sections_scored"],
+                "partial_sections_scored": score_state["partial_sections_scored"],
+                "complete_sections_scored": score_state["complete_sections_scored"],
                 "wrong_accusations_seen": score_state["wrong_accusations_seen"],
                 "ended_at": datetime.now().astimezone().isoformat(),
             })
@@ -1850,12 +1854,11 @@ def _run_game(model, team_type):
             )
             break
 
-        if decision == "yes":
-            print("\nThe following conclusion sections are still missing:")
-            for category in missing_sections:
-                print(f"- {ROUND_CONCLUSION_SECTIONS[category]}")
-            print("\nThe investigation will continue until these sections are accepted.")
-            revision_focus = missing_sections
+        print("\nConclusion sections that are not completely solved:")
+        for category in incomplete_sections:
+            status = conclusion_status.get(category, "not yet accepted")
+            print(f"- {ROUND_CONCLUSION_SECTIONS[category]} ({status})")
+        print("\nThe investigation will continue. Partially solved sections remain open for further investigation.")
 
         if cycle_number >= MAX_INVESTIGATION_CYCLES:
             print("\n" + "=" * 50)
@@ -1905,12 +1908,12 @@ def _run_game(model, team_type):
 # GRACEFUL API ERROR HANDLING
 # ==========================================
 
-def run_game(model, team_type):
+def run_game(model, team_type, role_mode="individual_roles"):
     """Run the game and turn API failures into actionable messages."""
     from backend.app.agents.detectives import SimulationAPIError
 
     try:
-        _run_game(model, team_type)
+        _run_game(model, team_type, role_mode=role_mode)
     except SimulationAPIError as error:
         print("\n" + "=" * 60)
         print("THE SIMULATION PAUSED: AI SERVICE UNAVAILABLE")
