@@ -57,6 +57,7 @@ def select_team():
         )
         return choice, "all_interrogators"
 
+
 def main():
     """Initialize and start the simulation."""
 
